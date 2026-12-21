@@ -32,6 +32,7 @@ We built **FisherLab** to show why the **Open Agentic Web** solves a problem a s
 - Open Agentic Web MVP Profile 0.3 (`nsDeploy` browser runtime, unchanged)
 - Neuro-SAN HOCON / resolved `.network.json` multi-agent networks (`bench_coordinator`, `repair_analyst`, `protocol_steward` + `registry_clerk`, `protocol_archivist`)
 - Standard Open Web Technologies: Vanilla ES Modules, HTML5, CSS3, Inline SVG, Web Crypto SHA-256, `MessageChannel` Action Bridge
+- Cloudflare Pages (dual HTTPS origins) + Cloudflare Workers AI (`publisher_funded: true` keyless demo router running `@cf/meta/llama-3.3-70b-instruct-fp8-fast`)
 - Mozilla Otari (`https://api.otari.ai/api/v1`, `alibaba/qwen3.8-flash`) + BYOK OpenAI-compatible routing
 - Node.js 22+ built-in test runner (`node --test`) & Official Stage 1 `conformance/check_site.mjs`
 
@@ -40,7 +41,8 @@ We built **FisherLab** to show why the **Open Agentic Web** solves a problem a s
 - **Problem Faced & How Otari Could Improve:** *(Isi 1–2 kalimat jujur setelah mencoba `Connect with Otari` di situs live — misalnya kejelasan pesan error antara endpoint US `api.otari.ai` vs EU `eu.api.otari.ai` atau indikator model mana yang paling stabil untuk multi-step tool calling di browser).*
 
 ## Links to Include on Devpost
-- **Live Site (Origin A — FisherLab Bench):** `https://<your-bench-url>/`
-- **Live Peer (Origin B — Protocol Registry):** `https://<your-registry-url>/`
+- **Live Site (Origin A — FisherLab Bench):** `https://fisherlab-bench.pages.dev/`
+- **Live Peer (Origin B — Protocol Registry):** `https://fisherlab-registry.pages.dev/`
+- **Publisher-Funded Workers AI Router (keyless judge inference):** `https://fisherlab-router.fisherlab-alnov.workers.dev/v1`
 - **GitHub Repository (including `doe-repair-core`):** `https://github.com/AlnovVoldigod/fisherlab`
 - **YouTube Demo Video (< 2 minutes, human narration):** `https://youtu.be/...`

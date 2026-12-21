@@ -2,43 +2,36 @@
 
 Ikuti langkah berurutan ini setelah seluruh tes lokal & Stage 1 Chrome lulus:
 
-## 1. Push ke GitHub (`https://github.com/AlnovVoldigod/fisherlab`)
+## Status Provisioning Cloudflare (Sudah Aktif)
+- **Origin A (Pages Project):** `fisherlab-bench` → `https://fisherlab-bench.pages.dev/`
+- **Origin B (Pages Project):** `fisherlab-registry` → `https://fisherlab-registry.pages.dev/`
+- **Publisher-Funded AI Router (Worker LIVE):** `https://fisherlab-router.fisherlab-alnov.workers.dev/v1` (Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, 200 OK terverifikasi)
+- **Origin Config:** Sudah terkunci via `scripts/configure_origins.mjs` dengan `--publisher-router` dan 0 URL `localhost`.
+
+## 1. Deploy Kedua Situs Statis ke Cloudflare Pages (Direct Upload)
 ```powershell
 cd "C:\Users\NOVAL SAPUTRA\.gemini\antigravity\scratch\fisherlab"
-git add .
-git commit -m "feat: FisherLab Bench + Protocol Registry + doe-repair-core (MVP 0.3)"
+npx wrangler login
+npx wrangler pages deploy sites/fisherlab-bench --project-name=fisherlab-bench --branch=main
+npx wrangler pages deploy sites/protocol-registry --project-name=fisherlab-registry --branch=main
+```
+
+## 2. Push ke GitHub (`https://github.com/AlnovVoldigod/fisherlab`)
+```powershell
 git remote add origin https://github.com/AlnovVoldigod/fisherlab.git
 git push -u origin main
 ```
 
-## 2. Daftar 2 Akun Gratis (Estimasi 5 Menit)
-1. **Cloudflare Pages** (`https://dash.cloudflare.com/` — login via GitHub) **ATAU** kombinasi **GitHub Pages (Origin A)** + **Vercel/Netlify (Origin B)** agar kedua situs punya **2 origin HTTPS yang benar-benar berbeda** (wajib untuk *Consent Card* lintas-origin!).
-   - **Penting:** Jika memakai Cloudflare, **jangan nyalakan Bot Fight Mode / Under Attack Mode** agar mesin Chrome `check_site.mjs` panitia tidak terblokir `"Just a moment"`.
-   - File `_headers` (Cloudflare Pages / Netlify) dan `vercel.json` (Vercel) sudah otomatis menyiapkan `Access-Control-Allow-Origin: *` dan `Content-Security-Policy` untuk `runtime/sandbox-worker.js`.
-2. **Mozilla Otari** (`https://otari.ai/dashboard`):
-   - Daftar akun gratis, buat 1 API key ber-batas *spending* rendah, dan catat 1–2 kalimat *feedback* teknis jujur tentang pengalaman memakai Otari (wajib diisi pada form Devpost jika memakai Otari + bernilai di mata juri Mozilla).
-
-## 3. Deploy 2 Origin HTTPS Berbeda
-- **Project 1 (Origin A — Bench):** Root directory `sites/fisherlab-bench`, tanpa build command (statis murni). Contoh hasil: `https://fisherlab-bench.pages.dev` (atau `https://fisherlab-bench.vercel.app`).
-- **Project 2 (Origin B — Registry):** Root directory `sites/protocol-registry`, tanpa build command (statis murni). Contoh hasil: `https://fisherlab-registry.pages.dev` (atau `https://fisherlab-registry.vercel.app`).
-
-## 4. Kunci Production Origins & Rebuild Otomatis (1 Perintah)
-Setelah mendapat dua URL HTTPS publik, jalankan perintah ini agar seluruh URL `localhost` terganti bersih ke HTTPS lalu `git push` ulang:
+## 3. Audit Final Stage 1 Live HTTPS (Termasuk `P2 page.model` Tanpa Key!)
 ```powershell
-node scripts/configure_origins.mjs `
-  --bench https://fisherlab-bench.pages.dev `
-  --registry https://fisherlab-registry.pages.dev
+node --dns-result-order=ipv4first ..\agentic-web-ref\conformance\check_site.mjs https://fisherlab-bench.pages.dev/
+node --dns-result-order=ipv4first ..\agentic-web-ref\conformance\check_site.mjs https://fisherlab-registry.pages.dev/
+node --dns-result-order=ipv4first ..\agentic-web-ref\skills\agentify-website\scripts\check_partner.mjs https://fisherlab-registry.pages.dev/protocol_registry --origin https://fisherlab-bench.pages.dev
 ```
-*(Opsional: jika Anda juga men-deploy `worker/publisher-router.js` di Cloudflare Workers agar juri bisa chat tanpa API key, tambahkan `--publisher-router https://fisherlab-router.<subdomain>.workers.dev/v1`.)*
+Pastikan keduanya berakhir dengan **`Result: PASS`** (termasuk `P2 page.model` via publisher-funded router dan `P4 page.asks`!).
 
-## 5. Audit Final Stage 1 Dengan Kunci Otari Asli (Pada URL HTTPS Live)
-```powershell
-$env:CONFORMANCE_OTARI_API_KEY="otk_..."
-node ..\agentic-web-ref\conformance\check_site.mjs https://fisherlab-bench.pages.dev/
-node ..\agentic-web-ref\conformance\check_site.mjs https://fisherlab-registry.pages.dev/
-node ..\agentic-web-ref\skills\agentify-website\scripts\check_partner.mjs https://fisherlab-registry.pages.dev/protocol_registry --origin https://fisherlab-bench.pages.dev
-```
-Pastikan keduanya berakhir dengan **`Result: PASS`** (termasuk `P2 page.model` dan `P4 page.asks`!).
+## 4. (Opsional tapi Direkomendasikan) Tes BYOK Mozilla Otari (`https://otari.ai/dashboard`)
+Daftar akun gratis `otari.ai`, coba `Connect with Otari` pada `https://fisherlab-bench.pages.dev/`, lalu catat email + 1–2 kalimat feedback untuk form Devpost.
 
 ## 6. Buka PR ke Direktori Resmi Lebih Awal (Target 5–7 Jan 2027)
 Fork `cognizant-ai-labs/agentic-web` dan tambahkan 2 baris (`FisherLab Bench` dan `FisherLab Protocol Registry`) ke `docs/agentic_websites.md`, serta daftarkan di `https://nandaindex.org/`.

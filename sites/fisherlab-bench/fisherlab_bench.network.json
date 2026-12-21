@@ -18,7 +18,7 @@
     "version": 1
   },
   "link_labels": {
-    "http://localhost:8081/protocol_registry": "FisherLab Protocol Registry",
+    "https://fisherlab-registry.pages.dev/protocol_registry": "FisherLab Protocol Registry",
     "https://outofhowmany.pages.dev/trial_desk": "Out of How Many? Trial Desk"
   },
   "commondefs": {
@@ -53,7 +53,7 @@
         "website_toggle_comparison_view",
         "repair_analyst",
         "protocol_steward",
-        "http://localhost:8081/protocol_registry",
+        "https://fisherlab-registry.pages.dev/protocol_registry",
         "https://outofhowmany.pages.dev/trial_desk"
       ]
     },

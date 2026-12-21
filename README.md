@@ -2,6 +2,11 @@
 
 Built for the **[Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)** (Worldwide Agentic Web MVP Profile 0.3).
 
+- **Live Origin A (FisherLab Bench):** https://fisherlab-bench.pages.dev/
+- **Live Origin B (Protocol Registry):** https://fisherlab-registry.pages.dev/
+- **Live Publisher-Funded Workers AI Router (keyless judge demo):** https://fisherlab-router.fisherlab-alnov.workers.dev/v1
+- **Source & Community Package (`doe-repair-core`):** https://github.com/AlnovVoldigod/fisherlab
+
 ## Why FisherLab Exists
 
 Cognizant AI Lab's own [`doe-paper`](https://github.com/cognizant-ai-labs/doe-paper) (*From Fisher to Agents*) demonstrates that multi-agent DoE chat assistants still hallucinate 5-letter defining relations on `2^(7-3)` designs and miscalculate blocked ANOVA sums of squares when an LLM attempts arithmetic in prose — and stops completely before the hardest part of real experimental science: **what happens mid-experiment when a run spoils, shifts to Day 2, or gets silently dropped before publication?**
@@ -38,7 +43,7 @@ node --test "packages/doe-repair-core/test/*.test.mjs"
 ### 2. Serve both linked origins locally (two host names keep cookies isolated)
 ```shell
 # Terminal 1 — Origin A (FisherLab Bench)
-node ../agentic-web-ref/skills/agentify-website/scripts/serve_site.mjs sites/fisherlab-bench --port 8080 --open-as 127.0.0.1
+node ../agentic-web-ref/skills/agentify-website/scripts/serve_site.mjs sites/fisherlab-bench --port 8082 --open-as 127.0.0.1
 
 # Terminal 2 — Origin B (FisherLab Protocol Registry)
 node ../agentic-web-ref/skills/agentify-website/scripts/serve_site.mjs sites/protocol-registry --port 8081 --open-as localhost
@@ -46,22 +51,23 @@ node ../agentic-web-ref/skills/agentify-website/scripts/serve_site.mjs sites/pro
 
 ### 3. Run the official Stage 1 Conformance Check (`check_site.mjs`) & Partner Check
 ```shell
-node ../agentic-web-ref/conformance/check_site.mjs http://127.0.0.1:8080/ --local-site
-node ../agentic-web-ref/conformance/check_site.mjs http://localhost:8081/ --local-site
-node ../agentic-web-ref/skills/agentify-website/scripts/check_partner.mjs http://localhost:8081/protocol_registry --origin http://127.0.0.1:8080
+node ../agentic-web-ref/conformance/check_site.mjs https://fisherlab-bench.pages.dev/
+node ../agentic-web-ref/conformance/check_site.mjs https://fisherlab-registry.pages.dev/
+node ../agentic-web-ref/skills/agentify-website/scripts/check_partner.mjs https://fisherlab-registry.pages.dev/protocol_registry --origin https://fisherlab-bench.pages.dev
 ```
 
-### 4. Configure Production HTTPS Origins Before Deployment
-Deploy `sites/fisherlab-bench` and `sites/protocol-registry` to two distinct HTTPS static hosts (e.g., Cloudflare Pages, GitHub Pages + Vercel, or Netlify; `_headers` and `vercel.json` are included for CORS `*` and worker CSP), then run:
+### 4. Reconfigure Origins (Local Dev ↔ Production HTTPS)
+Deploy `sites/fisherlab-bench` and `sites/protocol-registry` to two distinct HTTPS static hosts (`_headers` and `vercel.json` are included for CORS `*` and worker CSP), then run:
 ```shell
 node scripts/configure_origins.mjs \
-  --bench https://your-bench-origin.example \
-  --registry https://your-registry-origin.example
+  --bench https://fisherlab-bench.pages.dev \
+  --registry https://fisherlab-registry.pages.dev \
+  --publisher-router https://fisherlab-router.fisherlab-alnov.workers.dev/v1
 ```
 
 ## Privacy & Inference Disclosure
 - All deterministic design, partial repair, ANOVA, outlier, and SHA-256 verification tools run **100% locally in the browser with zero API key**.
-- When using the chat assistant, your chat messages and non-private bench state are sent to the LLM provider you configure in **AI model settings** (default BYOK router: **Mozilla Otari** `https://api.otari.ai/api/v1` with `alibaba/qwen3.8-flash`, or optional `publisher_funded` Worker in `worker/publisher-router.js`).
+- When using the chat assistant, your chat messages and non-private bench state are sent either to our keyless publisher-funded Cloudflare Workers AI demo router (`https://fisherlab-router.fisherlab-alnov.workers.dev/v1`, running `@cf/meta/llama-3.3-70b-instruct-fp8-fast` with per-IP daily limits) or to the BYOK LLM provider you configure in **AI model settings** (default BYOK router: **Mozilla Otari** `https://api.otari.ai/api/v1` with `alibaba/qwen3.8-flash`). Visitor keys are never sent to the publisher-funded router.
 - Local `sly_data` factor labels and private hypothesis notes are never included in partner calls or preregistration envelopes.
 - When testing locally with your own key, delete the saved setup under **Advanced settings (optional)** and close the tab when done.
 

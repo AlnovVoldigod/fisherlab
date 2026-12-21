@@ -24,12 +24,13 @@
     }
   ],
   "llm_router": {
-    "base_url": "https://api.otari.ai/api/v1",
+    "base_url": "https://fisherlab-router.fisherlab-alnov.workers.dev/v1",
+    "publisher_funded": true,
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "http://localhost:8081",
+    "https://fisherlab-registry.pages.dev",
     "https://outofhowmany.pages.dev"
   ],
   "peer_policy": {
