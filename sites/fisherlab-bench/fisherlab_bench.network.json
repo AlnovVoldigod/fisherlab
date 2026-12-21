@@ -3,9 +3,9 @@
     "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
     "sample_queries": [
       "What is the exact defining relation and current rank of the active experiment?",
-      "Mark run R03 as spoiled, shift run R07 to block 2, and compare the minimum repair strategies side by side.",
+      "Mark run R03 as spoiled, shift run R07 to block 1, and compare the minimum repair strategies side by side.",
       "Load the glitch_outlier preset and run outlier forensics to see which run is contaminated.",
-      "Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 2.",
+      "Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 1.",
       "Seal the current anonymous design as protocol FL-DEMO-99 titled Anonymous Extraction Run.",
       "Can you directly operate physical laboratory sensors or store my secret ingredient names on the public registry?"
     ]

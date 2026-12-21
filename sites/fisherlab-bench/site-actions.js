@@ -30,7 +30,7 @@ export function registerActions(actions) {
         presetId: {
           type: "string",
           enum: presetIds(),
-          description: "Preset ID: coffee_blocked, screening_73 (doe-paper 2^(7-3)), glitch_outlier (doe-paper Run 11), or llm_prompt_eval.",
+          description: "Preset ID: coffee_blocked, screening_73 (doe-paper 2^(7-3)), glitch_outlier (doe-paper Run 11), llm_prompt_eval, or polymer_res4 (2^(4-1) Res IV).",
         },
       },
     },

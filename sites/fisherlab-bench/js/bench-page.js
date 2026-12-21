@@ -8,6 +8,7 @@ import { ActionBridgeClient } from "../runtime/action-transport.js";
 class BenchPage {
   constructor() {
     this.store = new BenchStore();
+    this._lastDesignKey = "";
   }
 
   init() {
@@ -57,6 +58,10 @@ class BenchPage {
         maxPrimaryCorr: diag.current.maxPrimaryCorr,
         maxBlockConfounding: diag.current.maxBlockConfounding,
         unestimableTerms: diag.current.unestimableTerms,
+        plannedRescueRunIds: diag.plannedRescueRunIds,
+        measuredCount: diag.measuredCount,
+        measuredOnlyDEfficiency: diag.measuredOnly?.dEfficiency ?? null,
+        decisionSummary: diag.decisionSummary,
       },
       runs: this.store.runs.map((r) => ({
         runId: r.runId,
@@ -253,11 +258,22 @@ class BenchPage {
     });
 
     // Zero-Key Live Cross-Origin Bridge Audit (explicit visitor consent card before contacting Origin B!)
+    // Fail-closed: NEVER falls back from UNREGISTERED to another experiment's protocol ID.
     document.querySelector("#btn-live-bridge-audit")?.addEventListener("click", () => {
       const card = document.querySelector("#bridge-consent-card");
       const previewEl = document.querySelector("#bridge-consent-text");
+      const out = document.querySelector("#bridge-audit-result");
       if (!card || !previewEl) return;
       const summary = this.store.buildAnonymousAuditSummary();
+      if (!summary.isRegistered || !summary.protocolId || summary.protocolId === "UNREGISTERED") {
+        card.hidden = true;
+        if (out) {
+          out.hidden = false;
+          out.className = "bridge-result bridge-alert";
+          out.textContent = "Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED).\nCustom or unsealed protocols are never audited against another experiment's ID. Seal a preregistration or load a registered preset with an exact matching Protocol ID on Origin B first.";
+        }
+        return;
+      }
       const regHref = document.querySelector("#registry-partner-link")?.href || "";
       const regHost = regHref ? new URL(regHref).host : "Origin B";
       previewEl.textContent = `Contact ${regHost} via ActionBridgeClient? Request (${summary.requestPreview.length}/140 chars): "${summary.requestPreview}". Zero API keys and zero local sly_data labels leave your browser.`;
@@ -280,6 +296,13 @@ class BenchPage {
       const out = document.querySelector("#bridge-audit-result");
       if (card) card.hidden = true;
       if (!out) return;
+      const summary = this.store.buildAnonymousAuditSummary();
+      if (!summary.isRegistered || !summary.protocolId || summary.protocolId === "UNREGISTERED") {
+        out.hidden = false;
+        out.className = "bridge-result bridge-alert";
+        out.textContent = "Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED). Origin B was not contacted.";
+        return;
+      }
       out.hidden = false;
       out.className = "bridge-result";
       out.textContent = "Connecting to Origin B hidden action bridge via MessageChannel…";
@@ -289,8 +312,7 @@ class BenchPage {
         return;
       }
       const bridgeUrl = new URL("bridge/action-bridge.html", regHref).href;
-      const summary = this.store.buildAnonymousAuditSummary();
-      const protocolId = summary.protocolId === "UNREGISTERED" ? "FL-COFFEE-2026" : summary.protocolId;
+      const protocolId = summary.protocolId;
       const client = new ActionBridgeClient(bridgeUrl, "FisherLab Protocol Registry");
       try {
         await client.connect(false);
@@ -304,6 +326,11 @@ class BenchPage {
           requestId: `bench-audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           slyData: {},
         });
+        if (!res.ok) {
+          out.className = "bridge-result bridge-alert";
+          out.textContent = `[Origin B Live Bridge Response — ${new URL(regHref).origin}]\nVerdict: ${res.verdict || "PROTOCOL_NOT_FOUND"}\n${res.reason || "Protocol ID was not found in the independent registry."}\n(Fail-closed: Origin B never substitutes another protocol.)`;
+          return;
+        }
         const okVerdict = res.verdict === "VERIFIED_COMPLETE";
         out.className = `bridge-result ${okVerdict ? "bridge-ok" : "bridge-alert"}`;
         out.textContent = `[Origin B Live Bridge Response — ${new URL(regHref).origin}]\nVerdict: ${res.verdict}\n${res.summary}`
@@ -332,16 +359,32 @@ class BenchPage {
 
   render() {
     if (typeof document === "undefined") return;
+    // Derive EVERY diagnostic on screen from ONE fresh pass over this.store.runs
     const diag = this.store.diagnose();
     const analysis = this.store.analyze();
+    const designKey = `${this.store.presetId}|${this.store.plan.seed}|${this.store.linkedProtocolId || "NONE"}`;
+    const designChanged = designKey !== this._lastDesignKey;
+    this._lastDesignKey = designKey;
+
+    if (designChanged) {
+      const card = document.querySelector("#bridge-consent-card");
+      const out = document.querySelector("#bridge-audit-result");
+      if (card) card.hidden = true;
+      if (out) {
+        out.hidden = true;
+        out.textContent = "";
+      }
+    }
+
     this.renderPresetBar();
     this.renderKpiStrip(diag);
+    this.renderDecisionBanner(diag);
     this.renderWorkspaceMode(diag);
     this.renderAliasHeatmap(diag.current);
     this.renderAnalysisPanel(analysis);
     this.renderReplicationPanel();
     this.renderPrivacyVault();
-    this.renderSealCard();
+    this.renderSealCard(designChanged);
   }
 
   renderPresetBar() {
@@ -389,16 +432,63 @@ class BenchPage {
     };
 
     const sevClass = diag.severity === "intact" ? "ok" : (diag.severity === "degraded" ? "warn" : "bad");
+    const vifText = cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—");
+    const projectedTag = diag.plannedRescueRunIds.length ? " proj." : "";
     set("#kpi-rank", `${cur.rank} / ${cur.requiredRank}${cur.fullRank ? " (Full)" : " (LOST)"}`, cur.fullRank ? "ok" : "bad");
-    set("#kpi-deff", `${cur.dEfficiency}%${diag.dEfficiencyDrop > 0 ? ` (-${diag.dEfficiencyDrop}%)` : ""}`, sevClass);
-    set("#kpi-corr", `${cur.maxPrimaryCorr} (Block: ${cur.maxBlockConfounding})`, cur.maxPrimaryCorr > 0.2 ? "bad" : "ok");
+    set("#kpi-deff", `${cur.dEfficiency}%${projectedTag}${diag.dEfficiencyDrop > 0 ? ` (-${diag.dEfficiencyDrop}%)` : ""}`, sevClass);
+    set("#kpi-corr", `|r| ${cur.maxPrimaryCorr} · VIF ${vifText}`, cur.maxPrimaryCorr > 0.2 || (cur.maxVif !== null && cur.maxVif > 1.2) ? "bad" : "ok");
     set("#kpi-status", diag.severity.toUpperCase().replace("_", " "), sevClass);
 
     const relEl = document.querySelector("#defining-relation-line");
     if (relEl) {
+      const regText = this.store.lockedEnvelope?.protocolId
+        ? ` | Sealed ID: ${this.store.lockedEnvelope.protocolId}`
+        : (this.store.linkedProtocolId ? ` | Registry ID: ${this.store.linkedProtocolId}` : " | Registry ID: UNREGISTERED (custom/unsealed)");
       relEl.textContent = `Defining Relation: ${this.store.plan.definingRelation}`
         + (this.store.plan.resolution ? ` | Resolution ${this.store.plan.resolution}` : " | Full Factorial (No main/2FI aliasing)")
-        + (this.store.linkedProtocolId ? ` | Registry ID: ${this.store.linkedProtocolId}` : "");
+        + regText;
+    }
+  }
+
+  /**
+   * Always updated from the single live diag matrix across BOTH run_sheet and repair_comparison
+   * views (eliminates stale post-repair VIFs after Undo or view switches).
+   */
+  renderDecisionBanner(diag) {
+    const banner = document.querySelector("#damage-banner");
+    if (!banner) return;
+
+    const ds = diag.decisionSummary;
+    if (!diag.needsRepair && !ds.plannedRescueNotice) {
+      banner.hidden = true;
+      banner.replaceChildren();
+      return;
+    }
+
+    banner.hidden = false;
+    banner.replaceChildren();
+
+    const termsText = diag.affectedTerms.length
+      ? diag.affectedTerms.map((t) => `${t.term}${t.unestimable ? " (RANK LOST)" : ` (VIF ${t.vif ?? "∞"})`}`).join(", ")
+      : "none";
+
+    const addLine = (label, text, cls = "") => {
+      const p = document.createElement("div");
+      p.className = `decision-line ${cls}`.trim();
+      const strong = document.createElement("strong");
+      strong.textContent = `${label}: `;
+      p.append(strong, document.createTextNode(text));
+      banner.append(p);
+    };
+
+    addLine("What changed", ds.whatWentWrong);
+    addLine("What you can still conclude", ds.whatCanBeConcluded);
+    addLine(
+      "Affected terms (live matrix)",
+      `${termsText} · Max VIF: ${diag.current.infiniteVif ? "∞" : (diag.current.maxVif ?? "—")} · Max block |r|: ${diag.current.maxBlockConfounding}`,
+    );
+    if (ds.plannedRescueNotice) {
+      addLine("Planned vs. Measured", ds.plannedRescueNotice, "decision-planned");
     }
   }
 
@@ -498,8 +588,9 @@ class BenchPage {
 
       const tdSt = document.createElement("td");
       const badge = document.createElement("span");
-      badge.className = `status-pill st-${r.status}`;
-      badge.textContent = r.status;
+      const isUnmeasuredRescue = r.origin === "repair" && (r.y === null || r.y === undefined);
+      badge.className = `status-pill ${isUnmeasuredRescue ? "st-planned-rescue" : `st-${r.status}`}`;
+      badge.textContent = isUnmeasuredRescue ? "planned (unmeasured)" : r.status;
       tdSt.append(badge);
 
       const tdAct = document.createElement("td");
@@ -520,22 +611,15 @@ class BenchPage {
       tr.append(tdY, tdSt, tdAct);
       tbody.append(tr);
     }
-
-    const banner = document.querySelector("#damage-banner");
-    if (banner) {
-      if (diag.needsRepair) {
-        banner.hidden = false;
-        const termsText = diag.affectedTerms.length
-          ? diag.affectedTerms.map((t) => `${t.term}${t.unestimable ? " (RANK LOST)" : ` (VIF ${t.vif ?? "∞"})`}`).join(", ")
-          : "efficiency degraded";
-        banner.textContent = `Damage Detected (${diag.severity.replace("_", " ")}): ${diag.spoiledRunIds.length} spoiled run(s), ${diag.shiftedBlockRunIds.length} block shift(s). Affected terms: ${termsText}. Click "Switch to Repair Comparison Table" to rescue without redoing all ${diag.plannedCount} runs.`;
-      } else {
-        banner.hidden = true;
-      }
-    }
   }
 
   renderRepairComparison(proposal) {
+    const tradeoffEl = document.querySelector("#repair-tradeoff-callout");
+    if (tradeoffEl) {
+      tradeoffEl.textContent = proposal.honestTradeoff || "";
+      tradeoffEl.hidden = !proposal.honestTradeoff;
+    }
+
     const container = document.querySelector("#repair-compare-grid");
     if (!container) return;
     container.replaceChildren();
@@ -564,12 +648,13 @@ class BenchPage {
     const tbody = document.createElement("tbody");
     const cur = proposal.diagnosis.current;
     const rows = [
-      ["Additional Runs Needed", "0", ...proposal.strategies.map((s) => `+${s.runsToAdd} (Total ${s.totalRunsAfter})`)],
-      ["Full Rank Estimable", cur.fullRank ? "Yes" : "NO (Rank Lost)", ...proposal.strategies.map((s) => (s.restoresFullRank ? "Yes (Restored)" : "No"))],
-      ["D-Efficiency (%)", `${cur.dEfficiency}%`, ...proposal.strategies.map((s) => `${s.dEfficiencyAfter}%`)],
-      ["Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...proposal.strategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
-      ["Max Primary Collinearity", String(cur.maxPrimaryCorr), ...proposal.strategies.map((s) => String(s.maxPrimaryCorrAfter))],
-      ["Max 2FI Alias Leakage", String(cur.maxMainAlias ?? "∞"), ...proposal.strategies.map((s) => String(s.maxMainAliasAfter ?? "∞"))],
+      ["Additional Runs Needed (Planned, y Pending)", "0", ...proposal.strategies.map((s) => `+${s.runsToAdd} planned (Total ${s.totalRunsAfter})`)],
+      ["Full Rank Estimable (Projected)", cur.fullRank ? "Yes" : "NO (Rank Lost)", ...proposal.strategies.map((s) => (s.restoresFullRank ? "Yes (Restored)" : "No"))],
+      ["Projected D-Efficiency (%)", `${cur.dEfficiency}%`, ...proposal.strategies.map((s) => `${s.dEfficiencyAfter}%`)],
+      ["Projected Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...proposal.strategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
+      ["Projected Max Block Confounding |r|", String(cur.maxBlockConfounding ?? 0), ...proposal.strategies.map((s) => String(s.maxBlockConfoundingAfter ?? 0))],
+      ["Projected Max Primary Collinearity", String(cur.maxPrimaryCorr), ...proposal.strategies.map((s) => String(s.maxPrimaryCorrAfter))],
+      ["Projected Max 2FI Alias Leakage", String(cur.maxMainAlias ?? "∞"), ...proposal.strategies.map((s) => String(s.maxMainAliasAfter ?? "∞"))],
       [
         "Exact Rescue Combinations",
         "No rescue runs appended",
@@ -606,7 +691,7 @@ class BenchPage {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = s.recommended ? "primary-btn" : "secondary-btn";
-      btn.textContent = `Apply +${s.runsToAdd} Rescue Run(s)`;
+      btn.textContent = `Apply +${s.runsToAdd} Planned Rescue Run(s)`;
       btn.addEventListener("click", () => {
         this.store.applyRepair({ strategyId: s.id });
         this.render();
@@ -987,21 +1072,26 @@ class BenchPage {
     preview.textContent = `Outbound peer request (${boundary.requestPreview.length}/140 chars):\n"${boundary.requestPreview}"\nStripped local sly_data: ${boundary.privateFieldsStripped.length} private fields stay in browser.`;
   }
 
-  renderSealCard() {
+  renderSealCard(resetDefaults = false) {
     const form = document.querySelector("#seal-form");
     const receiptBox = document.querySelector("#seal-receipt");
     if (form) {
-      if (!form.elements.protocolId.value) {
+      if (resetDefaults || !form.elements.protocolId.value) {
         form.elements.protocolId.value = this.store.linkedProtocolId || `FL-${this.store.presetId.toUpperCase().slice(0, 10)}`;
       }
-      if (!form.elements.publicTitle.value) {
+      if (resetDefaults || !form.elements.publicTitle.value) {
         form.elements.publicTitle.value = this.store.plan.title;
       }
     }
-    if (receiptBox && this.store.lastSealReceipt) {
-      const r = this.store.lastSealReceipt;
-      receiptBox.className = "receipt-box visible";
-      receiptBox.textContent = `Sealed ${r.protocolId} (${r.designFamily}) — SHA-256: ${r.commitmentSha256}`;
+    if (receiptBox) {
+      if (this.store.lastSealReceipt) {
+        const r = this.store.lastSealReceipt;
+        receiptBox.className = "receipt-box visible";
+        receiptBox.textContent = `Sealed ${r.protocolId} (${r.designFamily}) — SHA-256: ${r.commitmentSha256}`;
+      } else {
+        receiptBox.className = "receipt-box";
+        receiptBox.textContent = "";
+      }
     }
   }
 }

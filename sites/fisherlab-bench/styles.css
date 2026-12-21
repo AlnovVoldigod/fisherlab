@@ -151,7 +151,26 @@ code { font-family: var(--mono); font-size: 0.9em; background: #eef2f6; padding:
 }
 .st-completed { background: var(--emerald-bg); color: var(--emerald); }
 .st-planned { background: #eef2ff; color: var(--cobalt-dark); }
+.st-planned-rescue { background: var(--amber-bg); color: #92400e; border: 1px solid #fcd34d; }
 .st-spoiled, .st-dropped { background: var(--crimson-bg); color: var(--crimson); }
+
+.decision-line { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+.decision-line.decision-planned {
+  margin-top: 8px; padding: 7px 10px; border-radius: 6px;
+  background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;
+}
+.tradeoff-callout {
+  margin: 0 0 12px; padding: 10px 12px; border-radius: 8px;
+  background: #f8fafc; border: 1px solid #cbd5e1; color: var(--ink);
+  font-size: 13px; line-height: 1.45;
+}
+.eval-panel { padding: 14px 18px; }
+.eval-drawer summary { cursor: pointer; font-weight: 700; font-size: 15px; color: var(--ink); }
+.eval-body { margin-top: 12px; }
+.eval-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.eval-cols h3 { margin: 0 0 8px; font-size: 13.5px; color: var(--cobalt-dark); }
+.eval-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.eval-list li { margin-bottom: 6px; }
 
 .csv-pre, .preview-pre {
   background: #0f172a; color: #e2e8f0; border-radius: 8px;
@@ -281,7 +300,7 @@ body > dialog button { margin-right: 8px; }
 
 @media (max-width: 900px) {
   .kpi-strip { grid-template-columns: repeat(2, 1fr); }
-  .analysis-grid { grid-template-columns: 1fr; }
+  .analysis-grid, .eval-cols { grid-template-columns: 1fr; }
   .builder-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 760px) {

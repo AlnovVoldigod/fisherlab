@@ -127,6 +127,30 @@ export const PRESET_CATALOG = {
       "1,1,1": 83,
     },
   },
+
+  polymer_res4: {
+    id: "polymer_res4",
+    label: "Polymer 3D-Print 2^(4-1) Res IV",
+    linkedProtocolId: "FL-POLYMER-2026",
+    domainTag: "additive-manufacturing",
+    responseLabel: "Tensile Strength (MPa)",
+    designConfig: {
+      title: "2^(4-1) Res IV Polymer Process Protocol (Anonymous Factors A..D)",
+      factors: 4,
+      fractionPower: 1,
+      replicates: 1,
+      blocks: 2,
+      seed: "polymer-3dprint-2026",
+    },
+    privateFactorMap: {
+      A: { name: "Nozzle Temp", low: "205 C", high: "225 C" },
+      B: { name: "Layer Height", low: "0.12 mm", high: "0.24 mm" },
+      C: { name: "Print Speed", low: "40 mm/s", high: "80 mm/s" },
+      D: { name: "Part Cooling Fan", low: "30%", high: "100%" },
+    },
+    privateHypothesis: "Non-espresso pilot scenario: check whether nozzle heat + thin layers lift PETG tensile strength without spool-batch drift.",
+    formulaY: (lv) => Number((44.5 + 3.1 * lv.A - 2.4 * lv.B - 1.1 * lv.C - 0.8 * lv.D + 1.2 * lv.A * lv.B).toFixed(2)),
+  },
 };
 
 export function presetIds() {

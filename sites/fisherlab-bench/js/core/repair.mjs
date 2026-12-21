@@ -27,6 +27,15 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
   const spoiledRuns = currentRuns.filter((r) => r.status === "spoiled" || r.status === "dropped");
   const shiftedBlockRuns = activeRuns.filter((r) => Number(r.block) !== Number(r.plannedBlock));
   const offTargetRuns = activeRuns.filter((r) => isOffTarget(r, factorCodes));
+  const plannedRescueRuns = activeRuns.filter(
+    (r) => r.origin === "repair" && (r.y === null || r.y === undefined || !Number.isFinite(Number(r.y))),
+  );
+  const measuredRescueRuns = activeRuns.filter(
+    (r) => r.origin === "repair" && r.y !== null && r.y !== undefined && Number.isFinite(Number(r.y)),
+  );
+  const measuredRuns = activeRuns.filter(
+    (r) => r.y !== null && r.y !== undefined && Number.isFinite(Number(r.y)),
+  );
 
   const plannedBlocks = new Set(plan.runs.map((r) => Number(r.plannedBlock ?? 1)));
   const currentBlocks = new Set(activeRuns.map((r) => Number(r.block ?? r.plannedBlock ?? 1)));
@@ -40,6 +49,12 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
     includeBlock: options.includeBlock ?? "auto",
     usePlannedLevels: false,
   });
+  const measuredAlias = measuredRuns.length > 0
+    ? computeAliasMatrix(measuredRuns, factorCodes, {
+        includeBlock: options.includeBlock ?? "auto",
+        usePlannedLevels: false,
+      })
+    : null;
 
   const dEffDrop = roundNum((baselineAlias.dEfficiency ?? 0) - (currentAlias.dEfficiency ?? 0), 2);
   const aliasIncrease = roundNum(
@@ -84,19 +99,64 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
     }
   }
 
+  // Plain-language decision summary: what broke, what can still be concluded, and planned vs measured honesty
+  const failureBits = [];
+  if (spoiledRuns.length > 0) {
+    failureBits.push(`${spoiledRuns.length} run(s) spoiled/dropped (${spoiledRuns.map((r) => r.runId).join(", ")})`);
+  }
+  if (shiftedBlockRuns.length > 0) {
+    failureBits.push(
+      `${shiftedBlockRuns.length} run(s) shifted block (${shiftedBlockRuns.map((r) => `${r.runId}: B${r.plannedBlock}->B${r.block}`).join(", ")})`,
+    );
+  }
+  if (offTargetRuns.length > 0) {
+    failureBits.push(`${offTargetRuns.length} run(s) executed off-target (${offTargetRuns.map((r) => r.runId).join(", ")})`);
+  }
+  const whatWentWrong = failureBits.length
+    ? `${failureBits.join("; ")}.`
+    : "No execution deviations detected; all planned runs remain in their scheduled blocks.";
+
+  let whatCanBeConcluded;
+  if (!currentAlias.fullRank) {
+    whatCanBeConcluded = `Cannot estimate [${currentAlias.unestimableTerms.join(", ")}] — the design matrix lost rank (${currentAlias.rank}/${currentAlias.requiredRank}). Do not interpret ANOVA effects until rescue runs are executed and measured.`;
+  } else if (severity === "confounded") {
+    const biasedTerms = affectedTerms.map((t) => t.term).join(", ") || factorCodes.join(", ");
+    const blockPart = currentAlias.maxBlockConfounding > 0.05
+      ? `block confounding |r| = ${currentAlias.maxBlockConfounding}`
+      : `factor collinearity |r| = ${currentAlias.maxPrimaryCorr}`;
+    whatCanBeConcluded = `Main effects (${factorCodes.join(", ")}) remain estimable (full rank ${currentAlias.rank}/${currentAlias.requiredRank}), NOT rank-deficient — but [${biasedTerms}] have inflated variance (max VIF ${currentAlias.maxVif ?? "∞"}) and ${blockPart}. A shift/block baseline offset can bias effect estimates until resolved.`;
+  } else if (severity === "degraded") {
+    whatCanBeConcluded = `All main effects remain estimable with low confounding (max |r| = ${currentAlias.maxPrimaryCorr}, max VIF = ${currentAlias.maxVif ?? "—"}), though design efficiency dropped by ${dEffDrop}%. Remaining residual confounding stays mild.`;
+  } else {
+    whatCanBeConcluded = `Orthogonal balance is intact (rank ${currentAlias.rank}/${currentAlias.requiredRank}, D-efficiency ${currentAlias.dEfficiency}%, max VIF ${currentAlias.maxVif ?? 1}). Main effects are cleanly estimable without block bias.`;
+  }
+
+  const plannedRescueNotice = plannedRescueRuns.length > 0
+    ? `${plannedRescueRuns.length} rescue run(s) (${plannedRescueRuns.map((r) => r.runId).join(", ")}) are PLANNED only (outcome y not yet measured). Matrix metrics (${currentAlias.dEfficiency}% D-eff, max VIF ${currentAlias.maxVif ?? "∞"}) show the projected design once executed; measured-only D-eff is currently ${measuredAlias ? `${measuredAlias.dEfficiency}%` : "N/A"}.`
+    : null;
+
   return {
     severity,
     plannedCount: plan.runs.length,
     usableCount: activeRuns.length,
+    measuredCount: measuredRuns.length,
+    plannedRescueRunIds: plannedRescueRuns.map((r) => r.runId),
+    measuredRescueRunIds: measuredRescueRuns.map((r) => r.runId),
     spoiledRunIds: spoiledRuns.map((r) => r.runId),
     shiftedBlockRunIds: shiftedBlockRuns.map((r) => r.runId),
     offTargetRunIds: offTargetRuns.map((r) => r.runId),
     unplannedBlockAdded,
     baseline: baselineAlias,
     current: currentAlias,
+    measuredOnly: measuredAlias,
     dEfficiencyDrop: dEffDrop,
     aliasIncrease,
     affectedTerms,
+    decisionSummary: {
+      whatWentWrong,
+      whatCanBeConcluded,
+      plannedRescueNotice,
+    },
     needsRepair: severity !== "intact",
   };
 }
@@ -353,7 +413,44 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     });
   }
 
-  // Pick deterministic recommendation (prefer minimum runs among full-rank high-efficiency strategies)
+  // Honest comparison: detect when Minimum D-Optimal matches Exact Re-run (no optimizer advantage!)
+  const exactStrat = strategies.find((s) => s.id === "exact_rerun") || null;
+  const dOptStrat = strategies.find((s) => s.id === "d_optimal_rescue") || null;
+  const foldStrat = strategies.find((s) => s.id === "targeted_foldover") || null;
+
+  let parityWithExact = false;
+  let honestTradeoff = "All repair runs below are added as PLANNED (unmeasured) rows; their projected metrics take effect only after you execute and record y.";
+
+  if (exactStrat && dOptStrat) {
+    const sameCount = exactStrat.runsToAdd === dOptStrat.runsToAdd;
+    const sameDeff = Math.abs(exactStrat.dEfficiencyAfter - dOptStrat.dEfficiencyAfter) < 0.05;
+    const sameVif = (exactStrat.maxVifAfter === null && dOptStrat.maxVifAfter === null)
+      || (exactStrat.maxVifAfter !== null && dOptStrat.maxVifAfter !== null
+        && Math.abs(exactStrat.maxVifAfter - dOptStrat.maxVifAfter) < 0.02);
+    const sameBlk = Math.abs((exactStrat.maxBlockConfoundingAfter ?? 0) - (dOptStrat.maxBlockConfoundingAfter ?? 0)) < 0.02;
+    parityWithExact = sameCount && sameDeff && sameVif && sameBlk;
+
+    if (parityWithExact) {
+      // Tie-break honestly in favor of the simpler Exact Re-run when optimizer gives zero extra gain
+      exactStrat._score = Math.max(exactStrat._score, dOptStrat._score + 1);
+      honestTradeoff = `True parity: Minimum D-Optimal (+${dOptStrat.runsToAdd}) matches Exact Re-run (+${exactStrat.runsToAdd}) on every metric (${exactStrat.dEfficiencyAfter}% projected D-eff, max VIF ${exactStrat.maxVifAfter ?? "∞"}, max block |r| ${exactStrat.maxBlockConfoundingAfter}). The optimizer gives no advantage here — repeating the spoiled treatment is simpler.`;
+    } else if (sameCount && sameDeff && ((dOptStrat.maxBlockConfoundingAfter ?? 1) < (exactStrat.maxBlockConfoundingAfter ?? 1) - 0.02 || ((dOptStrat.maxVifAfter ?? Infinity) < (exactStrat.maxVifAfter ?? Infinity) - 0.02))) {
+      honestTradeoff = `Same D-efficiency (${dOptStrat.dEfficiencyAfter}% vs ${exactStrat.dEfficiencyAfter}% — NOT a D-efficiency win), but Minimum D-Optimal (+${dOptStrat.runsToAdd}) lowers block confounding (${exactStrat.maxBlockConfoundingAfter} -> ${dOptStrat.maxBlockConfoundingAfter}) and max VIF (${exactStrat.maxVifAfter ?? "∞"} -> ${dOptStrat.maxVifAfter ?? "∞"}) at the same +${dOptStrat.runsToAdd} planned run cost.`;
+    } else if (dOptStrat.dEfficiencyAfter > exactStrat.dEfficiencyAfter + 0.05 || dOptStrat.runsToAdd < exactStrat.runsToAdd || (dOptStrat.restoresFullRank && !exactStrat.restoresFullRank)) {
+      const gain = roundNum(dOptStrat.dEfficiencyAfter - exactStrat.dEfficiencyAfter, 2);
+      honestTradeoff = `Optimizer advantage: Minimum D-Optimal (+${dOptStrat.runsToAdd}) achieves ${dOptStrat.dEfficiencyAfter}% projected D-eff (${gain >= 0 ? `+${gain}` : gain}% vs Exact Re-run's ${exactStrat.dEfficiencyAfter}%, max VIF ${dOptStrat.maxVifAfter ?? "∞"} vs ${exactStrat.maxVifAfter ?? "∞"}).`;
+    } else {
+      honestTradeoff = `Exact Re-run (+${exactStrat.runsToAdd}: ${exactStrat.dEfficiencyAfter}% D-eff, max VIF ${exactStrat.maxVifAfter ?? "∞"}) vs Minimum D-Optimal (+${dOptStrat.runsToAdd}: ${dOptStrat.dEfficiencyAfter}% D-eff, max VIF ${dOptStrat.maxVifAfter ?? "∞"}).`;
+    }
+    if (foldStrat) {
+      const ratio = dOptStrat.runsToAdd > 0 ? roundNum(foldStrat.runsToAdd / dOptStrat.runsToAdd, 1) : foldStrat.runsToAdd;
+      honestTradeoff += ` Targeted Foldover (+${foldStrat.runsToAdd} planned runs, ${ratio}x cost) projects ${foldStrat.dEfficiencyAfter}% D-eff (max VIF ${foldStrat.maxVifAfter ?? "∞"}), and remains unproven until all ${foldStrat.runsToAdd} runs are executed and measured.`;
+    }
+  } else if (dOptStrat && foldStrat) {
+    honestTradeoff = `No spoiled runs to repeat; Minimum D-Optimal (+${dOptStrat.runsToAdd} planned) projects ${dOptStrat.dEfficiencyAfter}% D-eff vs Targeted Foldover (+${foldStrat.runsToAdd} planned) at ${foldStrat.dEfficiencyAfter}%. Rescue runs require actual lab execution before improving ANOVA.`;
+  }
+
+  // Pick deterministic recommendation (prefer simpler strategy on ties)
   strategies.sort((a, b) => b._score - a._score);
   const recommendedId = strategies.length ? strategies[0].id : null;
   const cleanStrategies = strategies.map(({ _score, ...rest }) => ({
@@ -365,6 +462,8 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     diagnosis,
     repairBlock,
     recommendedId,
+    parityWithExact,
+    honestTradeoff,
     strategies: cleanStrategies,
   };
 }

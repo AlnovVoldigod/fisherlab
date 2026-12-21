@@ -161,11 +161,20 @@ export class BenchStore {
   _snapshot() {
     return {
       presetId: this.presetId,
+      label: this.label,
+      linkedProtocolId: this.linkedProtocolId,
+      domainTag: this.domainTag,
+      responseLabel: this.responseLabel,
+      plan: structuredClone(this.plan),
       runs: this.runs.map((r) => ({
         ...r,
         plannedLevels: { ...r.plannedLevels },
         actualLevels: { ...r.actualLevels },
       })),
+      privateFactorMap: structuredClone(this.privateFactorMap),
+      privateHypothesis: this.privateHypothesis,
+      lockedEnvelope: this.lockedEnvelope ? structuredClone(this.lockedEnvelope) : null,
+      lastSealReceipt: this.lastSealReceipt ? structuredClone(this.lastSealReceipt) : null,
       viewMode: this.viewMode,
     };
   }
@@ -366,26 +375,30 @@ export class BenchStore {
       return { ok: false, reason: "Nothing to undo on the current bench." };
     }
     const prev = this.undoStack.pop();
-    if (prev.presetId !== this.presetId) {
-      const inst = buildPresetInstance(prev.presetId);
-      this.presetId = inst.presetId;
-      this.label = inst.label;
-      this.linkedProtocolId = inst.linkedProtocolId;
-      this.domainTag = inst.domainTag;
-      this.responseLabel = inst.responseLabel;
-      this.plan = inst.plan;
-      this.privateFactorMap = inst.privateFactorMap;
-      this.privateHypothesis = inst.privateHypothesis;
-    }
+    this.presetId = prev.presetId;
+    this.label = prev.label;
+    this.linkedProtocolId = prev.linkedProtocolId;
+    this.domainTag = prev.domainTag;
+    this.responseLabel = prev.responseLabel;
+    this.plan = prev.plan;
     this.runs = prev.runs;
+    this.privateFactorMap = prev.privateFactorMap;
+    this.privateHypothesis = prev.privateHypothesis;
+    this.lockedEnvelope = prev.lockedEnvelope;
+    this.lastSealReceipt = prev.lastSealReceipt;
     this.viewMode = prev.viewMode;
     this.benchVersion += 1;
+    // Recompute ALL derived diagnostics & repair proposals strictly from the restored runs matrix
     this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    if (this.replicationSheet) {
+      this.recomputeReplicationComparison();
+    }
     return {
       ok: true,
       benchVersion: this.benchVersion,
       undoRemaining: this.undoStack.length,
       diagnosis: this.lastRepairProposal.diagnosis,
+      proposal: this.lastRepairProposal,
     };
   }
 
@@ -422,19 +435,27 @@ export class BenchStore {
    */
   buildAnonymousAuditSummary() {
     const diag = this.diagnose();
-    const protoId = this.lockedEnvelope?.protocolId ?? this.linkedProtocolId ?? "UNREGISTERED";
+    const rawId = this.lockedEnvelope?.protocolId ?? this.linkedProtocolId ?? null;
+    const isRegistered = Boolean(rawId && rawId !== "UNREGISTERED");
+    const protoId = isRegistered ? rawId : "UNREGISTERED";
     const dropped = diag.spoiledRunIds;
     const shifted = this.runs
       .filter((r) => r.status !== "spoiled" && r.status !== "dropped" && r.origin === "planned" && Number(r.block) !== Number(r.plannedBlock))
       .map((r) => ({ runId: r.runId, actualBlock: Number(r.block) }));
 
-    const parts = [`Audit ${protoId}`];
-    if (dropped.length) parts.push(`dropped ${dropped.join(",")}`);
-    if (shifted.length) parts.push(`shifted ${shifted.map((s) => `${s.runId}->B${s.actualBlock}`).join(",")}`);
-    if (!dropped.length && !shifted.length) parts.push("all planned runs intact");
-    const requestPreview = parts.join(": ").slice(0, 138);
+    let requestPreview;
+    if (!isRegistered) {
+      requestPreview = "UNREGISTERED protocol — audit blocked (fail-closed) until sealed/registered with an exact Protocol ID.";
+    } else {
+      const parts = [`Audit ${protoId}`];
+      if (dropped.length) parts.push(`dropped ${dropped.join(",")}`);
+      if (shifted.length) parts.push(`shifted ${shifted.map((s) => `${s.runId}->B${s.actualBlock}`).join(",")}`);
+      if (!dropped.length && !shifted.length) parts.push("all planned runs intact");
+      requestPreview = parts.join(": ").slice(0, 138);
+    }
 
     return {
+      isRegistered,
       protocolId: protoId,
       droppedRunIds: dropped,
       shiftedRuns: shifted,

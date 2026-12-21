@@ -4,16 +4,21 @@ import assert from "node:assert/strict";
 import { RegistryStore } from "../js/registry-store.js";
 import { registerActions as registerBridge } from "../bridge/bridge-actions.js";
 
-test("Protocol Registry seeds 3 verified SHA-256 protocols including doe-paper 2^(7-3)", async () => {
+test("Protocol Registry seeds 4 verified SHA-256 protocols including doe-paper 2^(7-3) and polymer 2^(4-1)", async () => {
   const store = new RegistryStore({ useStorage: false });
   await store.ensureReady();
   const list = store.listProtocols();
   assert.equal(list.ok, true);
-  assert.equal(list.count, 3);
+  assert.equal(list.count, 4);
   const ids = list.protocols.map((p) => p.protocolId);
   assert.ok(ids.includes("FL-COFFEE-2026"));
   assert.ok(ids.includes("FL-SCREEN-73"));
   assert.ok(ids.includes("FL-LLM-EVAL-2026"));
+  assert.ok(ids.includes("FL-POLYMER-2026"));
+
+  const unknown = await store.auditExecution({ protocolId: "UNREGISTERED" });
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.verdict, "PROTOCOL_NOT_FOUND");
 
   const screen = store.getProtocol("FL-SCREEN-73");
   assert.equal(screen.ok, true);

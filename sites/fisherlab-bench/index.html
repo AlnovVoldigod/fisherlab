@@ -87,7 +87,7 @@
         <strong id="kpi-deff" class="kpi-val">—</strong>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">Max Collinearity / Block</span>
+        <span class="kpi-label">Collinearity &amp; Max VIF</span>
         <strong id="kpi-corr" class="kpi-val">—</strong>
       </div>
       <div class="kpi-card">
@@ -123,8 +123,9 @@
 
       <div id="view-repair-compare" hidden>
         <p class="compare-intro">
-          <strong>Explicit View Comparison:</strong> Comparing deterministic rescue strategies side by side without discarding your completed runs. Click any strategy below to append only its minimum rescue runs (1-click Undo available).
+          <strong>Explicit View Comparison:</strong> Comparing deterministic rescue strategies side by side without discarding your completed runs. Rescue rows are added as <em>planned (unmeasured)</em> runs until you execute them and record <code>y</code>. Click Undo at any time to restore the exact prior matrix and VIFs.
         </p>
+        <div id="repair-tradeoff-callout" class="tradeoff-callout" role="status" hidden></div>
         <div id="repair-compare-grid" class="table-wrap"></div>
       </div>
 
@@ -210,6 +211,33 @@
       </section>
     </div>
 
+    <section class="panel eval-panel" aria-labelledby="eval-heading">
+      <details class="eval-drawer">
+        <summary id="eval-heading">Verified Benchmarks, Honest Parity &amp; Known Limitations</summary>
+        <div class="eval-body">
+          <div class="eval-cols">
+            <div>
+              <h3>Reproducible Labeled Evaluation (<code>node scripts/eval_benchmarks.mjs</code>)</h3>
+              <ul class="eval-list">
+                <li><strong>4 / 4 <code>cognizant-ai-labs/doe-paper</code> textbook queries:</strong> exact 8-word <code>2^(7-3)</code> defining relation, exact unreplicated <code>2^3</code> effects, exact blocked <code>2^2</code> Type-III ANOVA SS/F/p, and exact Bonferroni outlier detection on Run #11 (<code>t = 28.86</code>, <code>Cook's D = 0.99</code>).</li>
+                <li><strong>12 / 12 Cross-origin audit &amp; tamper cases:</strong> 100% detection of dropped runs, block shifts, and 1-byte SHA-256 tampering; <strong>0% false positives</strong> on intact designs; <strong>100% fail-closed refusal</strong> on <code>UNREGISTERED</code> or unknown custom Protocol IDs (never substitutes another preset).</li>
+                <li><strong>Honest repair trade-off benchmarking:</strong> reports both <em>parity cases</em> (e.g., Espresso R03 spoiled + R07 shifted: Exact Re-run +1 and D-Optimal +1 tie at 94.41% projected D-eff, so simpler wins) and <em>optimizer-gain cases</em> (multi-run fractional losses where alternate vertices restore rank or improve D-efficiency over naive reruns).</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Honest Scope &amp; Limitations (What FisherLab Does NOT Claim)</h3>
+              <ul class="eval-list">
+                <li><strong>Planned rescue runs are not measured data:</strong> Applying +1 or +4 rescue runs updates the <em>projected</em> design matrix only; actual bias removal requires executing those runs in the lab and logging <code>y</code>.</li>
+                <li><strong>Model class boundary:</strong> Covers 2-level factorial / fractional-factorial linear + 2FI + block models (<code>k = 2..7</code>). Does not replace curved Response Surface Methodology (CCD/Box-Behnken) or mixed-effects models.</li>
+                <li><strong>Static registry persistence:</strong> Origin B stores seeded protocols plus browser-local locked records (`localStorage`) for zero-server open-web portability; multi-institution production deployment requires a shared persistent append-only store.</li>
+                <li><strong>Human decision evidence:</strong> Quantitative evaluation above measures mathematical accuracy &amp; protocol auditing; real-world usability requires independent human pilot testing (see <code>PILOT_PROTOCOL.md</code>).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+
     <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
       <div class="panel-head">
         <div>
@@ -219,8 +247,8 @@
       </div>
 
       <div class="chip-bar" aria-label="One-click sample prompts">
-        <button type="button" class="prompt-chip" data-prompt="Mark run R03 as spoiled, shift run R07 to block 2, switch to the repair comparison table, and recommend the minimum rescue runs.">Spoil R03 + Compare Repairs</button>
-        <button type="button" class="prompt-chip" data-prompt="Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 2.">Cross-Origin Audit (Origin B)</button>
+        <button type="button" class="prompt-chip" data-prompt="Mark run R03 as spoiled, shift run R07 to block 1, switch to the repair comparison table, and honestly compare whether D-optimal beats exact re-run.">Spoil R03 + Compare Repairs</button>
+        <button type="button" class="prompt-chip" data-prompt="Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 1.">Cross-Origin Audit (Origin B)</button>
         <button type="button" class="prompt-chip" data-prompt="Load the glitch_outlier preset and run outlier forensics to see which run is contaminated.">Run doe-paper Glitch #11 Audit</button>
         <button type="button" class="prompt-chip" data-prompt="Ask Out of How Many? Trial Desk how often luck alone produces 39/50 when picking the best of 12 prompt tries with average 32.5.">Cross-Origin Multiple-Testing Peer</button>
       </div>

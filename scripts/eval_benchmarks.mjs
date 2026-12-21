@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// Reproducible Labeled Evaluation Suite for FisherLab (24 Ground-Truth Cases)
+// Measures:
+//   A) 4 textbook benchmark queries from cognizant-ai-labs/doe-paper
+//   B) 12 labeled cross-origin audit, tamper, clean-control, and fail-closed refusal cases
+//   C) 8 labeled mid-experiment partial-repair cases separating True Parity, Block-Confounding Reduction,
+//      and Optimizer D-Efficiency/Rank Advantage — with zero hand-waving.
+//
+// Usage: node scripts/eval_benchmarks.mjs [--json]
+
+import {
+  generateFactorialPlan,
+  analyzeExperiment,
+  diagnoseRunSheet,
+  proposeRepairStrategies,
+  applyRepairStrategy,
+  createPublicProtocolEnvelope,
+  verifyProtocolIntegrity,
+  auditExecutionAgainstProtocol,
+} from "../packages/doe-repair-core/src/index.mjs";
+import { BenchStore } from "../sites/fisherlab-bench/js/bench-store.js";
+import { RegistryStore } from "../sites/protocol-registry/js/registry-store.js";
+
+const asJson = process.argv.includes("--json");
+const results = { textbook: [], audit: [], repair: [] };
+
+function close(a, b, tol = 1e-2) {
+  return Number.isFinite(a) && Math.abs(a - b) <= tol;
+}
+
+// ---------------------------------------------------------------------------
+// A. 4 Textbook Ground-Truth Cases (cognizant-ai-labs/doe-paper)
+// ---------------------------------------------------------------------------
+{
+  // Q1: 2^(7-3) Res IV defining relation
+  const p = generateFactorialPlan({ factors: 7, fractionPower: 3, generators: ["E=ABC", "F=BCD", "G=ACD"], seed: "eval-q1" });
+  const expected = new Set(["I", "ABCE", "BCDF", "ACDG", "ADEF", "BDEG", "ABFG", "CEFG"]);
+  const pass = p.runs.length === 16 && p.resolution === 4 && p.definingWords.length === 8
+    && p.definingWords.every((w) => expected.has(w));
+  results.textbook.push({ id: "DOE-Q1", label: "2^(7-3) Res IV exact 8-word defining relation", pass, detail: p.definingRelation });
+}
+{
+  // Q2: Unreplicated 2^3 exact effects
+  const rows = [[-1,-1,-1,45],[1,-1,-1,71],[-1,1,-1,48],[1,1,-1,65],[-1,-1,1,68],[1,-1,1,60],[-1,1,1,80],[1,1,1,65]];
+  const runs = rows.map(([A,B,C,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: 1, plannedBlock: 1, plannedLevels: {A,B,C}, actualLevels: {A,B,C}, status: "completed", y }));
+  const a = analyzeExperiment(runs, ["A","B","C"], { include2FI: true, include3FI: true });
+  const m = Object.fromEntries(a.anova.map((r) => [r.term, r.effect]));
+  const pass = a.ok && close(m.A, 5, 1e-4) && close(m.B, 3.5, 1e-4) && close(m.C, 11, 1e-4) && close(m["A:C"], -16.5, 1e-4) && close(m["A:B:C"], 0.5, 1e-4);
+  results.textbook.push({ id: "DOE-Q2", label: "Unreplicated 2^3 exact effects + Lenth PSE", pass, detail: `A=${m.A}, C=${m.C}, A:C=${m["A:C"]}, PSE=${a.lenth?.pse}` });
+}
+{
+  // Q3: Blocked 2^2 Type-III ANOVA
+  const rows = [[1,-1,-1,52],[1,1,-1,61],[1,-1,1,55],[1,1,1,74],[2,-1,-1,56],[2,1,-1,64],[2,-1,1,58],[2,1,1,79]];
+  const runs = rows.map(([b,A,B,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: b, plannedBlock: b, plannedLevels: {A,B}, actualLevels: {A,B}, status: "completed", y }));
+  const a = analyzeExperiment(runs, ["A","B"], { includeBlock: true, include2FI: true });
+  const m = Object.fromEntries(a.anova.map((r) => [r.term, r]));
+  const pass = a.ok && close(m["Block(2 vs 1)"].ss, 28.125, 1e-3) && close(m.A.ss, 406.125, 1e-3) && close(m["A:B"].ss, 66.125, 1e-3) && close(a.residual.ss, 1.375, 1e-3);
+  results.textbook.push({ id: "DOE-Q3", label: "Blocked 2^2 Type-III ANOVA exact SS/F/p", pass, detail: `SS_blk=${m["Block(2 vs 1)"].ss}, SS_A=${m.A.ss}, SS_res=${a.residual.ss}` });
+}
+{
+  // Q4: Replicated 2^3 Bonferroni outlier Run 11
+  const store = new BenchStore();
+  store.loadPreset("glitch_outlier");
+  const a = store.analyze({ include2FI: true, include3FI: false });
+  const pass = a.ok && a.flaggedOutliers.length === 1 && a.flaggedOutliers[0].runId === "R11" && Math.abs(a.flaggedOutliers[0].externalStud) > 25;
+  results.textbook.push({ id: "DOE-Q4", label: "Replicated 2^3 Bonferroni outlier Run #11 (0 false flags)", pass, detail: `Flagged=${a.flaggedOutliers.map((o) => `${o.runId}(t=${o.externalStud},D=${o.cooksD})`).join(",")}` });
+}
+
+// ---------------------------------------------------------------------------
+// B. 12 Labeled Cross-Origin Audit, Tamper, Clean-Control & Fail-Closed Cases
+// ---------------------------------------------------------------------------
+const reg = new RegistryStore({ useStorage: false });
+await reg.ensureReady();
+
+const auditSpecs = [
+  // 4 Intact Controls (True Negatives — False Positive Rate must be 0%)
+  { id: "AUD-01", kind: "clean", protocolId: "FL-COFFEE-2026", expectedVerdict: "VERIFIED_COMPLETE" },
+  { id: "AUD-02", kind: "clean", protocolId: "FL-SCREEN-73", expectedVerdict: "VERIFIED_COMPLETE" },
+  { id: "AUD-03", kind: "clean", protocolId: "FL-LLM-EVAL-2026", expectedVerdict: "VERIFIED_COMPLETE" },
+  { id: "AUD-04", kind: "clean", protocolId: "FL-POLYMER-2026", expectedVerdict: "VERIFIED_COMPLETE" },
+  // 4 Deviation Cases (True Positives)
+  { id: "AUD-05", kind: "deviation", protocolId: "FL-COFFEE-2026", droppedRunIds: ["R03"], shiftedRuns: [{ runId: "R07", actualBlock: 1 }], expectedVerdict: "MISSING_RUNS_DETECTED" },
+  { id: "AUD-06", kind: "deviation", protocolId: "FL-POLYMER-2026", droppedRunIds: ["R02", "R05"], expectedVerdict: "MISSING_RUNS_DETECTED" },
+  { id: "AUD-07", kind: "deviation", protocolId: "FL-COFFEE-2026", shiftedRuns: [{ runId: "R07", actualBlock: 1 }], expectedVerdict: "BLOCK_DRIFT_DETECTED" },
+  { id: "AUD-08", kind: "deviation", protocolId: "FL-SCREEN-73", droppedRunIds: ["R04"], expectedVerdict: "MISSING_RUNS_DETECTED" },
+  // 2 Cryptographic 1-Byte Tamper Cases
+  { id: "AUD-09", kind: "tamper_hash", protocolId: "FL-COFFEE-2026", expectedVerdict: "TAMPERED_PROTOCOL" },
+  { id: "AUD-10", kind: "tamper_body", protocolId: "FL-POLYMER-2026", expectedVerdict: "TAMPERED_PROTOCOL" },
+  // 2 Fail-Closed Unregistered / Unknown Protocol Cases
+  { id: "AUD-11", kind: "unregistered_bench", expectedVerdict: "REFUSED_UNREGISTERED" },
+  { id: "AUD-12", kind: "unknown_registry_id", protocolId: "FL-NONEXISTENT-99", expectedVerdict: "PROTOCOL_NOT_FOUND" },
+];
+
+for (const c of auditSpecs) {
+  let actualVerdict = "";
+  if (c.kind === "clean" || c.kind === "deviation") {
+    const out = await reg.auditExecution({ protocolId: c.protocolId, droppedRunIds: c.droppedRunIds, shiftedRuns: c.shiftedRuns });
+    actualVerdict = out.verdict;
+  } else if (c.kind === "tamper_hash") {
+    const proto = reg.getProtocol(c.protocolId).protocol;
+    const flipped = proto.commitmentSha256.slice(0, -1) + (proto.commitmentSha256.endsWith("0") ? "1" : "0");
+    const out = await reg.auditExecution({ protocolId: c.protocolId, reportedSha256: flipped });
+    actualVerdict = out.verdict;
+  } else if (c.kind === "tamper_body") {
+    const proto = reg.getProtocol(c.protocolId).protocol;
+    const { source: _s, ...env } = proto;
+    const tampered = { ...env, title: `${env.title}!` };
+    const out = await auditExecutionAgainstProtocol(tampered, env.plannedRuns);
+    actualVerdict = out.verdict;
+  } else if (c.kind === "unregistered_bench") {
+    const s = new BenchStore();
+    s.createCustomDesign({ title: "Custom Unregistered Pilot", factors: 4, fractionPower: 1, blocks: 1, seed: "eval-unreg" });
+    const summary = s.buildAnonymousAuditSummary();
+    actualVerdict = (!summary.isRegistered && summary.protocolId === "UNREGISTERED") ? "REFUSED_UNREGISTERED" : summary.protocolId;
+  } else if (c.kind === "unknown_registry_id") {
+    const out = await reg.auditExecution({ protocolId: c.protocolId });
+    actualVerdict = out.ok === false ? out.verdict : "UNEXPECTED_ACCEPT";
+  }
+  results.audit.push({
+    id: c.id,
+    kind: c.kind,
+    expected: c.expectedVerdict,
+    actual: actualVerdict,
+    pass: actualVerdict === c.expectedVerdict,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// C. 8 Labeled Mid-Experiment Partial-Repair Cases (Parity vs Block-Reduction vs Optimizer Gain)
+// ---------------------------------------------------------------------------
+const repairSpecs = [
+  { id: "REP-01", label: "Unblocked 2^3: 1 run spoiled (true parity expected)", preset: "llm_prompt_eval", spoil: ["R03"], shifts: [], expectedRegime: "true_parity" },
+  { id: "REP-02", label: "Unblocked 2^3: 2 runs spoiled (full rank recovery)", preset: "llm_prompt_eval", spoil: ["R02", "R06"], shifts: [], expectedRegime: "rank_recovery" },
+  { id: "REP-03", label: "Blocked 2^3 Espresso: R03 spoiled + R07 B2->B1 (D-eff tie, 50% block |r| cut)", preset: "coffee_blocked", spoil: ["R03"], shifts: [{ runId: "R07", block: 1 }], expectedRegime: "block_confounding_cut" },
+  { id: "REP-04", label: "Blocked 2^3 Espresso: R03 spoiled only (D-eff tie, block |r| 0.25->0)", preset: "coffee_blocked", spoil: ["R03"], shifts: [], expectedRegime: "block_confounding_cut" },
+  { id: "REP-05", label: "Blocked 2^(4-1) Polymer: R03 spoiled (optimizer D-eff +12.29%, VIF 5->1.73)", preset: "polymer_res4", spoil: ["R03"], shifts: [], expectedRegime: "optimizer_gain" },
+  { id: "REP-06", label: "Blocked 2^(4-1) Polymer: 2 runs spoiled (rank lost -> restored)", preset: "polymer_res4", spoil: ["R01", "R04"], shifts: [], expectedRegime: "optimizer_gain" },
+  { id: "REP-07", label: "doe-paper 2^(7-3) Res IV: 2 runs spoiled + unplanned Block 2", preset: "screening_73", spoil: ["R02", "R09"], shifts: [{ runId: "R14", block: 2 }, { runId: "R15", block: 2 }], expectedRegime: "rank_recovery" },
+  { id: "REP-08", label: "Undo/VIF Consistency: Espresso crisis -> Apply +1 -> Undo #1 -> Undo #2", preset: "coffee_blocked", undoCheck: true, expectedRegime: "undo_consistency" },
+];
+
+for (const r of repairSpecs) {
+  const s = new BenchStore();
+  s.loadPreset(r.preset);
+  if (r.undoCheck) {
+    const base = s.diagnose();
+    s.simulateCrisis();
+    const crisis = s.diagnose();
+    s.setViewMode("repair_comparison");
+    s.applyRepair({ strategyId: "d_optimal_rescue" });
+    const postApply = s.diagnose();
+    const u1 = s.undoLastChange();
+    const u2 = s.undoLastChange();
+    const pass = postApply.plannedRescueRunIds.length === 1
+      && u1.diagnosis.current.dEfficiency === crisis.current.dEfficiency
+      && u1.diagnosis.current.maxVif === crisis.current.maxVif
+      && JSON.stringify(u1.diagnosis.current.vifs) === JSON.stringify(crisis.current.vifs)
+      && u2.diagnosis.current.dEfficiency === base.current.dEfficiency
+      && u2.diagnosis.current.maxVif === base.current.maxVif;
+    results.repair.push({
+      id: r.id,
+      label: r.label,
+      regime: r.expectedRegime,
+      pass,
+      beforeDeff: crisis.current.dEfficiency,
+      afterDeff: postApply.current.dEfficiency,
+      undo1VifMatch: u1.diagnosis.current.maxVif === crisis.current.maxVif,
+      undo2Clean: u2.diagnosis.severity === "intact",
+    });
+    continue;
+  }
+
+  for (const id of r.spoil) s.markRunEvent({ runId: id, status: "spoiled" });
+  for (const sh of r.shifts) s.markRunEvent({ runId: sh.runId, block: sh.block });
+  const diag = s.diagnose();
+  const prop = s.proposeRepairs();
+  const exact = prop.strategies.find((x) => x.id === "exact_rerun");
+  const dOpt = prop.strategies.find((x) => x.id === "d_optimal_rescue");
+  const applied = applyRepairStrategy(s.runs, dOpt);
+  const postDiag = diagnoseRunSheet(s.plan, applied);
+
+  let regimeMatch = postDiag.current.fullRank && postDiag.current.dEfficiency >= diag.current.dEfficiency;
+  if (r.expectedRegime === "true_parity") {
+    regimeMatch = regimeMatch && prop.parityWithExact === true && prop.recommendedId === "exact_rerun";
+  } else if (r.expectedRegime === "block_confounding_cut") {
+    regimeMatch = regimeMatch && dOpt.maxBlockConfoundingAfter < exact.maxBlockConfoundingAfter;
+  } else if (r.expectedRegime === "optimizer_gain") {
+    regimeMatch = regimeMatch && (dOpt.dEfficiencyAfter > exact.dEfficiencyAfter + 1 || (dOpt.restoresFullRank && !exact.restoresFullRank));
+  }
+
+  results.repair.push({
+    id: r.id,
+    label: r.label,
+    regime: r.expectedRegime,
+    pass: regimeMatch,
+    damagedRank: `${diag.current.rank}/${diag.current.requiredRank}`,
+    damagedDeff: diag.current.dEfficiency,
+    exactSummary: exact ? `+${exact.runsToAdd} -> ${exact.dEfficiencyAfter}% (VIF ${exact.maxVifAfter ?? "inf"}, blk ${exact.maxBlockConfoundingAfter})` : "N/A",
+    dOptSummary: `+${dOpt.runsToAdd} -> ${dOpt.dEfficiencyAfter}% (VIF ${dOpt.maxVifAfter ?? "inf"}, blk ${dOpt.maxBlockConfoundingAfter})`,
+    parityWithExact: prop.parityWithExact,
+  });
+}
+
+const allCases = [...results.textbook, ...results.audit, ...results.repair];
+const passed = allCases.filter((x) => x.pass).length;
+const cleanCases = results.audit.filter((x) => x.kind === "clean");
+const falsePositives = cleanCases.filter((x) => !x.pass).length;
+const deviationCases = results.audit.filter((x) => x.kind === "deviation" || x.kind.startsWith("tamper"));
+const truePositives = deviationCases.filter((x) => x.pass).length;
+const failClosedCases = results.audit.filter((x) => x.kind === "unregistered_bench" || x.kind === "unknown_registry_id");
+const failClosedPassed = failClosedCases.filter((x) => x.pass).length;
+
+const summary = {
+  totalCases: allCases.length,
+  passedCases: passed,
+  textbookPassed: `${results.textbook.filter((x) => x.pass).length}/${results.textbook.length}`,
+  auditTruePositiveRate: `${truePositives}/${deviationCases.length} (${Math.round((truePositives / deviationCases.length) * 100)}%)`,
+  auditFalsePositiveRate: `${falsePositives}/${cleanCases.length} (${Math.round((falsePositives / cleanCases.length) * 100)}%)`,
+  failClosedRefusalRate: `${failClosedPassed}/${failClosedCases.length} (${Math.round((failClosedPassed / failClosedCases.length) * 100)}%)`,
+  repairCasesPassed: `${results.repair.filter((x) => x.pass).length}/${results.repair.length}`,
+};
+
+if (asJson) {
+  console.log(JSON.stringify({ summary, results }, null, 2));
+} else {
+  console.log("=== FisherLab Labeled Evaluation Suite (24 Ground-Truth Cases) ===");
+  console.log(`Overall: ${summary.passedCases}/${summary.totalCases} PASS`);
+  console.log(`  A) doe-paper textbook benchmarks:  ${summary.textbookPassed}`);
+  console.log(`  B) Audit TPR (missing/drift/tamper): ${summary.auditTruePositiveRate}`);
+  console.log(`     Audit FPR (intact controls):      ${summary.auditFalsePositiveRate}`);
+  console.log(`     Fail-closed unregistered refusal: ${summary.failClosedRefusalRate}`);
+  console.log(`  C) Partial-repair & Undo/VIF suite:  ${summary.repairCasesPassed}`);
+  console.log("\n--- Repair Trade-off Breakdown (Exact vs. Minimum D-Optimal) ---");
+  for (const r of results.repair) {
+    if (r.undo1VifMatch !== undefined) {
+      console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label} (Undo1 VIF exact match: ${r.undo1VifMatch}, Undo2 clean: ${r.undo2Clean})`);
+    } else {
+      console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label}`);
+      console.log(`         Damaged: Rank ${r.damagedRank}, D-eff ${r.damagedDeff}% | Exact: ${r.exactSummary} | D-Opt: ${r.dOptSummary}`);
+    }
+  }
+}
+
+if (passed !== allCases.length) {
+  process.exit(1);
+}

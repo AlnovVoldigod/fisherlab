@@ -69,6 +69,23 @@ const SEED_SPECS = [
       { term: "A:C", effect: 4.1 },
     ],
   },
+  {
+    protocolId: "FL-POLYMER-2026",
+    publicTitle: "2^(4-1) Res IV Polymer Process Protocol (Anonymous Factors A..D)",
+    domainTag: "additive-manufacturing",
+    factors: 4,
+    fractionPower: 1,
+    replicates: 1,
+    blocks: 2,
+    seed: "polymer-3dprint-2026",
+    createdAt: "2026-12-21",
+    baselineEffects: [
+      { term: "A", effect: 6.2 },
+      { term: "B", effect: -4.8 },
+      { term: "C", effect: -2.2 },
+      { term: "D", effect: -1.6 },
+    ],
+  },
 ];
 
 export class RegistryStore {
@@ -201,8 +218,9 @@ export class RegistryStore {
     if (!proto) {
       return {
         ok: false,
+        verdict: "PROTOCOL_NOT_FOUND",
         field: "protocolId",
-        reason: `Protocol "${cleanId}" is not registered. Available IDs: ${Array.from(this.protocols.keys()).join(", ")}.`,
+        reason: `Protocol "${cleanId}" is not registered in this ledger. Refusing to substitute another protocol. Available registered IDs: ${Array.from(this.protocols.keys()).join(", ")}.`,
       };
     }
 

@@ -4,28 +4,103 @@ import assert from "node:assert/strict";
 import { BenchStore } from "../js/bench-store.js";
 import { registerActions as registerBridge } from "../bridge/bridge-actions.js";
 
-test("BenchStore loads all 4 presets, diagnoses crisis, proposes & applies D-optimal rescue, and supports Undo", () => {
+test("BenchStore loads all 5 presets, diagnoses crisis, reports honest parity, applies rescue, and restores exact VIFs on Undo", () => {
   const store = new BenchStore();
   assert.equal(store.presetId, "coffee_blocked");
-  assert.equal(store.diagnose().severity, "intact");
+  const initialDiag = store.diagnose();
+  assert.equal(initialDiag.severity, "intact");
+  assert.equal(initialDiag.current.dEfficiency, 100);
+  assert.equal(initialDiag.current.maxVif, 1);
 
   const crisis = store.simulateCrisis();
   assert.equal(crisis.ok, true);
   assert.ok(crisis.diagnosis.needsRepair);
   assert.equal(crisis.diagnosis.spoiledRunIds.length, 1);
+  assert.ok(crisis.diagnosis.decisionSummary.whatWentWrong.includes("R03"));
+  assert.ok(crisis.diagnosis.decisionSummary.whatCanBeConcluded.length > 20);
 
   const viewToggle = store.setViewMode("repair_comparison");
   assert.equal(viewToggle.ok, true);
   assert.equal(store.viewMode, "repair_comparison");
   assert.ok(viewToggle.proposal.strategies.length >= 2);
+  // Honest trade-off check on Espresso R03/R07: D-eff ties at 94.41%, while block confounding drops 0.5 -> 0.25
+  assert.equal(viewToggle.proposal.parityWithExact, false);
+  assert.ok(viewToggle.proposal.honestTradeoff.includes("Same D-efficiency"));
+  assert.ok(viewToggle.proposal.honestTradeoff.includes("0.5 -> 0.25"));
+
+  // True parity check: unblocked 2^3 single-run spoil must detect exact parity & prefer simpler exact_rerun
+  const pureStore = new BenchStore();
+  pureStore.loadPreset("llm_prompt_eval");
+  pureStore.markRunEvent({ runId: "R03", status: "spoiled" });
+  const pureProp = pureStore.proposeRepairs();
+  assert.equal(pureProp.parityWithExact, true);
+  assert.equal(pureProp.recommendedId, "exact_rerun");
+  assert.ok(pureProp.honestTradeoff.includes("True parity"));
+
+  // Optimizer advantage check: blocked 2^(4-1) polymer_res4 single drop in Block 1 rescued in Block 2
+  const optStore = new BenchStore();
+  optStore.loadPreset("polymer_res4");
+  optStore.markRunEvent({ runId: "R03", status: "spoiled" });
+  const optProp = optStore.proposeRepairs();
+  assert.equal(optProp.parityWithExact, false);
+  assert.ok(optProp.honestTradeoff.includes("Optimizer advantage"));
 
   const applied = store.applyRepair({ strategyId: "d_optimal_rescue" });
   assert.equal(applied.ok, true);
   assert.equal(applied.postDiagnosis.current.fullRank, true);
   assert.ok(applied.postDiagnosis.current.dEfficiency > crisis.diagnosis.current.dEfficiency);
+  assert.equal(applied.postDiagnosis.plannedRescueRunIds.length, 1);
+  assert.ok(applied.postDiagnosis.decisionSummary.plannedRescueNotice.includes("PLANNED only"));
 
-  const undone = store.undoLastChange();
-  assert.equal(undone.ok, true);
+  // First Undo MUST restore exact crisis matrix AND identical maxVif / per-term VIFs (regression test for stale VIF bug)
+  const undone1 = store.undoLastChange();
+  assert.equal(undone1.ok, true);
+  assert.equal(undone1.diagnosis.current.dEfficiency, crisis.diagnosis.current.dEfficiency);
+  assert.equal(undone1.diagnosis.current.maxVif, crisis.diagnosis.current.maxVif);
+  assert.deepEqual(undone1.diagnosis.current.vifs, crisis.diagnosis.current.vifs);
+  assert.equal(undone1.diagnosis.plannedRescueRunIds.length, 0);
+
+  // Second Undo restores exact clean baseline (100% D-eff, maxVif 1)
+  const undone2 = store.undoLastChange();
+  assert.equal(undone2.ok, true);
+  assert.equal(undone2.diagnosis.current.dEfficiency, 100);
+  assert.equal(undone2.diagnosis.current.maxVif, 1);
+  assert.equal(undone2.diagnosis.severity, "intact");
+
+  // Non-espresso 5th preset polymer_res4 loads cleanly
+  const poly = store.loadPreset("polymer_res4");
+  assert.equal(poly.ok, true);
+  assert.equal(store.linkedProtocolId, "FL-POLYMER-2026");
+  assert.equal(store.plan.resolution, 4);
+});
+
+test("BenchStore refuses UNREGISTERED custom designs fail-closed (never substitutes FL-COFFEE-2026) and supports Undo from custom design", () => {
+  const store = new BenchStore();
+  const custom = store.createCustomDesign({
+    title: "Custom 2^(4-1) Unregistered Trial",
+    factors: 4,
+    fractionPower: 1,
+    blocks: 1,
+    seed: "unreg-fail-closed",
+  });
+  assert.equal(custom.ok, true);
+  const summary = store.buildAnonymousAuditSummary();
+  assert.equal(summary.isRegistered, false);
+  assert.equal(summary.protocolId, "UNREGISTERED");
+  assert.ok(!summary.requestPreview.includes("FL-COFFEE-2026"));
+
+  // Mutate a custom run, then Undo cleanly without crashing on presetId === "custom"
+  const mark = store.markRunEvent({ runId: "R01", status: "spoiled" });
+  assert.equal(mark.ok, true);
+  const undoMark = store.undoLastChange();
+  assert.equal(undoMark.ok, true);
+  assert.equal(store.presetId, "custom");
+  assert.equal(undoMark.diagnosis.spoiledRunIds.length, 0);
+
+  // Undo back to coffee_blocked cleanly
+  const undoCustom = store.undoLastChange();
+  assert.equal(undoCustom.ok, true);
+  assert.equal(store.presetId, "coffee_blocked");
 });
 
 test("BenchStore glitch_outlier preset reproduces doe-paper Query #4 outlier Run #11 exactly", () => {
