@@ -2,6 +2,19 @@
 
 This is an operator summary, not checker output. It does not announce a PASS for any unlisted build.
 
+## Verified app build 042b159: 2026-12-21 UTC / 22 December 2026 WIB
+
+The official checker tested the production HTTPS URLs below. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**.
+
+| Target | Immutable app tested | Cloudflare Pages deployment ID |
+|---|---|---|
+| [Bench](https://fisherlab-bench.pages.dev/) | [d617580f](https://d617580f.fisherlab-bench.pages.dev/) | `d617580f-908c-4c01-b8f0-a6a3f432ea04` |
+| [Registry](https://fisherlab-registry.pages.dev/) | [9d39d782](https://9d39d782.fisherlab-registry.pages.dev/) | `9d39d782-679f-49a4-9db7-625437edf073` |
+
+Checker: [unmodified revision 59efd7299d35](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md), run in Chrome on Ubuntu WSL2. P2 made one real request per site to the existing publisher route; both returned HTTP 200. Otari BYOK was not tested. P3–P6 were scripted checks, not a human pilot.
+
+The current Bench evidence-page update came after this app check. It changes only documentation, not the application or runtime assets; its deployment ID differs from the immutable Bench app tested above. The checker was not rerun on that documentation-only deployment. Registry was not redeployed for this update.
+
 ## Public revision 4d6af64: 2026-12-21 22:16 UTC / 22 December 05:16 WIB
 
 | Public target at test time | Immutable served build | Official Stage 1 |
@@ -24,6 +37,6 @@ The public HTTPS files were matched to these builds. The [official checker](http
 
 - Production HTTPS: **FAIL (exit 1 at P1)** on both origins; P2-P6 were **not checked**. Separate published-file checks passed; they did not supersede the failed page checks.
 - Loopback with local-site mode: **PASS (exit 0)** on both sites, with **S2 WARN** for HTTP. These were not production HTTPS passes. Otari BYOK was skipped.
-- The historical raw log is preserved without editing in the working repository. This summary is what ships on the public evidence page and in its ZIP.
+- The historical raw log is preserved without editing in the working repository. The public page carries a versioned summary, not raw checker logs. The repro ZIP is a snapshot of the tested app release and can contain earlier documentation.
 
 Use the [official checker instructions](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md) to recheck the currently served URLs. The browser benchmark button and the Node tests cover application fixtures, not Stage 1.
