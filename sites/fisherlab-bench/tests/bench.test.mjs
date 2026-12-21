@@ -37,13 +37,30 @@ test("BenchStore loads all 5 presets, diagnoses crisis, reports honest parity, a
   assert.equal(pureProp.recommendedId, "exact_rerun");
   assert.ok(pureProp.honestTradeoff.includes("True parity"));
 
-  // Optimizer advantage check: blocked 2^(4-1) polymer_res4 single drop in Block 1 rescued in Block 2
+  // Orthogonal Polymer 2^(4-1) (Block = AB): baseline is 6/6, 100%, VIF 1;
+  // when R01 & R03 spoil in Block 1 and rescue runs execute in Block 2, rank drops 5/6 -> restored;
+  // Composite-Score Rescue (+2) cuts Max VIF 3 -> 1.5 and eliminates block confounding 0.5 -> 0 at same +2 cost!
   const optStore = new BenchStore();
   optStore.loadPreset("polymer_res4");
+  const polyBase = optStore.diagnose();
+  assert.equal(polyBase.current.rank, 6);
+  assert.equal(polyBase.current.requiredRank, 6);
+  assert.equal(polyBase.current.dEfficiency, 100);
+  assert.equal(polyBase.current.maxVif, 1);
+
+  optStore.markRunEvent({ runId: "R01", status: "spoiled" });
   optStore.markRunEvent({ runId: "R03", status: "spoiled" });
+  const polyDamaged = optStore.diagnose();
+  assert.equal(polyDamaged.current.rank, 5);
+  assert.equal(polyDamaged.current.requiredRank, 6);
+  assert.equal(polyDamaged.current.fullRank, false);
   const optProp = optStore.proposeRepairs();
-  assert.equal(optProp.parityWithExact, false);
-  assert.ok(optProp.honestTradeoff.includes("Optimizer advantage"));
+  const exact2 = optProp.strategies.find((s) => s.id === "exact_rerun");
+  const comp2 = optProp.strategies.find((s) => s.id === "d_optimal_rescue");
+  assert.equal(exact2.runsToAdd, 2);
+  assert.equal(comp2.runsToAdd, 2);
+  assert.ok(comp2.maxVifAfter < exact2.maxVifAfter);
+  assert.equal(comp2.maxBlockConfoundingAfter, 0);
 
   const applied = store.applyRepair({ strategyId: "d_optimal_rescue" });
   assert.equal(applied.ok, true);
@@ -72,6 +89,41 @@ test("BenchStore loads all 5 presets, diagnoses crisis, reports honest parity, a
   assert.equal(poly.ok, true);
   assert.equal(store.linkedProtocolId, "FL-POLYMER-2026");
   assert.equal(store.plan.resolution, 4);
+});
+
+test("BenchStore preserves locked 5-column model when entire Block 2 (R05-R08) is lost (never reports 4/4 or 100%)", () => {
+  const store = new BenchStore();
+  for (const id of ["R05", "R06", "R07", "R08"]) {
+    store.markRunEvent({ runId: id, status: "spoiled" });
+  }
+  const diag = store.diagnose();
+  assert.equal(diag.severity, "rank_deficient");
+  assert.equal(diag.current.rank, 4);
+  assert.equal(diag.current.requiredRank, 5);
+  assert.equal(diag.current.fullRank, false);
+  assert.equal(diag.current.dEfficiencyComparable, false);
+  assert.equal(diag.current.dEfficiency, 0);
+  assert.equal(diag.current.infiniteVif, true);
+  assert.ok(diag.current.unestimableTerms.includes("Block(2 vs 1)"));
+  assert.deepEqual(diag.emptyPlannedBlocks, [2]);
+  assert.ok(diag.decisionSummary.whatCanBeConcluded.includes("different model"));
+  // Repair optimizer must target the empty Block 2
+  const prop = store.proposeRepairs();
+  assert.equal(prop.repairBlock, 2);
+  assert.equal(prop.recommendedId, "exact_rerun");
+});
+
+test("BenchStore clears Lab B replication state when switching protocols (Espresso -> FL-SCREEN-73)", async () => {
+  const store = new BenchStore();
+  const rep = await store.prepareReplicationSheet("lab-b-rev", "reversal");
+  assert.equal(rep.ok, true);
+  assert.ok(store.replicationSheet !== null);
+  assert.equal(store.replicationSheet.runs.length, 8);
+
+  // Switch to FL-SCREEN-73 (7 factors, 16 runs) — old Espresso replication MUST be cleared!
+  store.loadPreset("screening_73");
+  assert.equal(store.replicationSheet, null);
+  assert.equal(store.replicationComparison, null);
 });
 
 test("BenchStore refuses UNREGISTERED custom designs fail-closed (never substitutes FL-COFFEE-2026) and supports Undo from custom design", () => {

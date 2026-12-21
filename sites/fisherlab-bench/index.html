@@ -22,7 +22,7 @@
         <span id="bench-version-pill" class="mono-pill">Bench v1</span>
         <a id="registry-partner-link" class="nav-link" href="https://fisherlab-registry.pages.dev/">Protocol Registry (Origin B) &rarr;</a>
         <a id="trialdesk-partner-link" class="nav-link subtle-link" href="https://outofhowmany.pages.dev/" target="_blank" rel="noopener">Out of How Many? Peer &nearr;</a>
-        <a id="core-pkg-link" class="nav-link subtle-link" href="https://github.com/AlnovVoldigod/fisherlab" target="_blank" rel="noopener">doe-repair-core &nearr;</a>
+        <a id="core-pkg-link" class="nav-link subtle-link" href="./code/">doe-repair-core &amp; Code &rarr;</a>
       </div>
     </div>
   </header>
@@ -32,7 +32,7 @@
       <div class="hero-copy">
         <h1>Rescue broken experiments without redoing the whole factorial</h1>
         <p>
-          When a run spoils or shifts to Day 2 mid-experiment, deterministic browser linear algebra flags newly confounded effects immediately, compares minimum D-optimal rescue runs side by side, and audits missing combinations against an independent Protocol Registry — while proprietary factor labels stay strictly inside browser-local <code>sly_data</code>.
+          When a run spoils, shifts to Day 2, or an entire block is lost mid-experiment, deterministic browser linear algebra preserves the locked protocol model columns, flags unestimable terms immediately, compares rescue strategies side by side (bounded composite-score search vs. exact re-run vs. foldover), and audits missing combinations against an independent Protocol Registry — while proprietary factor labels stay strictly inside browser-local <code>sly_data</code>.
         </p>
       </div>
       <div id="preset-bar" class="preset-bar" role="group" aria-label="Experiment presets"></div>
@@ -79,7 +79,7 @@
 
     <section class="kpi-strip" aria-label="Live design integrity metrics">
       <div class="kpi-card">
-        <span class="kpi-label">Design Matrix Rank</span>
+        <span class="kpi-label">Locked Model Rank</span>
         <strong id="kpi-rank" class="kpi-val">—</strong>
       </div>
       <div class="kpi-card">
@@ -87,7 +87,7 @@
         <strong id="kpi-deff" class="kpi-val">—</strong>
       </div>
       <div class="kpi-card">
-        <span class="kpi-label">Collinearity &amp; Max VIF</span>
+        <span class="kpi-label">Column |cos(X₁)| &amp; Max VIF</span>
         <strong id="kpi-corr" class="kpi-val">—</strong>
       </div>
       <div class="kpi-card">
@@ -103,7 +103,8 @@
           <span class="hint">Zero-key deterministic math (verified against <code>cognizant-ai-labs/doe-paper</code> benchmarks)</span>
         </div>
         <div class="toolbar-actions">
-          <button type="button" id="btn-sim-crisis" class="warn-btn">Simulate Crisis: Spoil R03 + Shift R07</button>
+          <button type="button" id="btn-sim-crisis" class="warn-btn">Simulate: Spoil R03 + Shift R07</button>
+          <button type="button" id="btn-drop-block2" class="warn-btn">Simulate: Lose Entire Block 2</button>
           <button type="button" id="btn-toggle-view" class="primary-btn">Switch to Repair Comparison Table</button>
           <button type="button" id="btn-undo" class="ghost-btn" disabled>Undo</button>
           <button type="button" id="btn-export-rep" class="ghost-btn">Blinded Replication CSV</button>
@@ -123,7 +124,7 @@
 
       <div id="view-repair-compare" hidden>
         <p class="compare-intro">
-          <strong>Explicit View Comparison:</strong> Comparing deterministic rescue strategies side by side without discarding your completed runs. Rescue rows are added as <em>planned (unmeasured)</em> runs until you execute them and record <code>y</code>. Click Undo at any time to restore the exact prior matrix and VIFs.
+          <strong>Explicit View Comparison:</strong> Comparing deterministic rescue strategies under the locked protocol model without discarding completed runs. <em>Composite-Score Rescue</em> runs a bounded search (exhaustive up to 2 runs for k &le; 4, greedy up to 4 runs for larger k) balancing rank, D-efficiency, and collinearity penalties — not an unbounded global-optimum claim. Rescue rows are added as <em>planned (unmeasured)</em> runs until executed and measured.
         </p>
         <div id="repair-tradeoff-callout" class="tradeoff-callout" role="status" hidden></div>
         <div id="repair-compare-grid" class="table-wrap"></div>
@@ -135,8 +136,8 @@
     <div class="analysis-grid">
       <section class="panel" aria-labelledby="heatmap-heading">
         <div class="panel-head">
-          <h2 id="heatmap-heading">Confounding &amp; Alias Heatmap</h2>
-          <span class="hint">Exact <code>|corr(X₁)|</code> &amp; <code>A = (X₁ᵀX₁)⁻¹X₁ᵀX₂</code></span>
+          <h2 id="heatmap-heading">Column Cosine &amp; Alias Heatmap</h2>
+          <span class="hint">Uncentered column <code>|cos(X₁)|</code> &amp; alias <code>A = (X₁ᵀX₁)⁻¹X₁ᵀX₂</code> (undefined if rank lost)</span>
         </div>
         <div id="alias-heatmap" class="heatmap-wrap"></div>
         <p id="alias-caption" class="meta-sub"></p>
@@ -194,6 +195,9 @@
           </div>
         </div>
         <pre id="bridge-audit-result" class="bridge-result" hidden></pre>
+        <div id="bridge-stale-bar" class="bridge-stale-bar" hidden>
+          <button type="button" id="btn-bridge-reaudit" class="warn-btn">Re-audit Current Bench on Protocol Registry</button>
+        </div>
       </section>
 
       <section class="panel" aria-labelledby="seal-heading">

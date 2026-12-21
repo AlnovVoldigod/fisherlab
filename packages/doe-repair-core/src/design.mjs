@@ -291,6 +291,46 @@ export function generateFactorialPlan(config = {}) {
     baseTreatments.push(levels);
   }
 
+  // Choose orthogonal block generator for blocks === 2 (never confound block with I or any main effect!)
+  let blockMask = null;
+  let blockGeneratorText = null;
+  if (blocks === 2 && !(blocks === replicates && replicates > 1)) {
+    const candidates = [];
+    const subsetMax = 1 << baseCount;
+    for (let s = 1; s < subsetMax; s += 1) {
+      let mask = 0;
+      for (let b = 0; b < baseCount; b += 1) {
+        if (s & (1 << b)) mask |= 1 << baseIndices[b];
+      }
+      const order = popcount(mask);
+      if (order < 2) continue;
+      // Compute minimum word length when multiplied by every defining word (must be >= 2 so no main effect is confounded!)
+      let minAliasOrder = order;
+      for (const w of defining.words) {
+        const prodOrder = popcount(mask ^ w.mask);
+        if (prodOrder < minAliasOrder) minAliasOrder = prodOrder;
+      }
+      if (minAliasOrder >= 2) {
+        candidates.push({ mask, order, minAliasOrder });
+      }
+    }
+    candidates.sort((a, b) => {
+      if (b.minAliasOrder !== a.minAliasOrder) return b.minAliasOrder - a.minAliasOrder;
+      if (b.order !== a.order) return b.order - a.order;
+      return a.mask - b.mask;
+    });
+    if (candidates.length > 0) {
+      blockMask = candidates[0].mask;
+      blockGeneratorText = `Block = ${maskToWord(blockMask, factorCodes)}`;
+    } else {
+      // Fallback for tiny k=2 with p=0 (only AB exists, which is order 2 and already caught above)
+      let fallback = 0;
+      for (const bi of baseIndices) fallback |= 1 << bi;
+      blockMask = fallback;
+      blockGeneratorText = `Block = ${maskToWord(blockMask, factorCodes)}`;
+    }
+  }
+
   // Assign replicates and blocks cleanly
   const rawRuns = [];
   let stdOrder = 1;
@@ -301,10 +341,11 @@ export function generateFactorialPlan(config = {}) {
       if (blocks === replicates && replicates > 1) {
         // Complete replicate blocks (e.g. Shift 1 = rep 1, Shift 2 = rep 2)
         block = rep;
-      } else if (blocks === 2) {
-        // Confound block with highest-order base interaction
+      } else if (blocks === 2 && blockMask !== null) {
         let highProd = 1;
-        for (const bi of baseIndices) highProd *= levels[factorCodes[bi]];
+        for (let i = 0; i < k; i += 1) {
+          if (blockMask & (1 << i)) highProd *= levels[factorCodes[i]];
+        }
         block = highProd < 0 ? 1 : 2;
       } else if (blocks > 1) {
         block = ((stdOrder - 1) % blocks) + 1;
@@ -374,6 +415,7 @@ export function generateFactorialPlan(config = {}) {
     factorCodes,
     replicates,
     blocks,
+    blockGenerator: blockGeneratorText,
     seed,
     generators: defining.generators,
     definingRelation: defining.relationText,
@@ -416,23 +458,31 @@ export function buildModelMatrix(runs, factorCodes, options = {}) {
   const usePlannedLevels = options.usePlannedLevels ?? false;
 
   const uniqueBlocks = Array.from(new Set(runs.map((r) => Number(r.block ?? r.plannedBlock ?? 1)))).sort((a, b) => a - b);
-  const shouldIncludeBlock = includeBlock === true || (includeBlock === "auto" && uniqueBlocks.length > 1);
+  const lockedList = Array.isArray(options.lockedBlocks)
+    ? Array.from(new Set(options.lockedBlocks.map((b) => Number(b)).filter((b) => Number.isFinite(b)))).sort((a, b) => a - b)
+    : [];
+  const modelBlocks = lockedList.length > 0
+    ? Array.from(new Set([...lockedList, ...uniqueBlocks])).sort((a, b) => a - b)
+    : uniqueBlocks;
+  const emptyLockedBlocks = modelBlocks.filter((b) => !uniqueBlocks.includes(b));
+
+  const shouldIncludeBlock = includeBlock === true || (includeBlock === "auto" && modelBlocks.length > 1);
 
   const terms = [{ name: "Intercept", kind: "intercept" }];
-  if (shouldIncludeBlock && uniqueBlocks.length > 1) {
-    if (uniqueBlocks.length === 2) {
+  if (shouldIncludeBlock && modelBlocks.length > 1) {
+    if (modelBlocks.length === 2) {
       terms.push({
-        name: `Block(${uniqueBlocks[1]} vs ${uniqueBlocks[0]})`,
+        name: `Block(${modelBlocks[1]} vs ${modelBlocks[0]})`,
         kind: "block",
-        blockHigh: uniqueBlocks[1],
-        blockLow: uniqueBlocks[0],
+        blockHigh: modelBlocks[1],
+        blockLow: modelBlocks[0],
       });
     } else {
-      for (let idx = 1; idx < uniqueBlocks.length; idx += 1) {
+      for (let idx = 1; idx < modelBlocks.length; idx += 1) {
         terms.push({
-          name: `Block(${uniqueBlocks[idx]})`,
+          name: `Block(${modelBlocks[idx]})`,
           kind: "block_indicator",
-          blockValue: uniqueBlocks[idx],
+          blockValue: modelBlocks[idx],
         });
       }
     }
@@ -483,7 +533,7 @@ export function buildModelMatrix(runs, factorCodes, options = {}) {
     });
   });
 
-  return { X, terms, uniqueBlocks };
+  return { X, terms, uniqueBlocks, modelBlocks, emptyLockedBlocks };
 }
 
 /**

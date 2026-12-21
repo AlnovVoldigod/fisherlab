@@ -113,6 +113,20 @@ class RegistryPage {
       await this.runSelectedAudit();
     });
 
+    document.querySelector("#btn-drop-block2")?.addEventListener("click", async () => {
+      this.droppedIds.clear();
+      this.shiftedBlocks.clear();
+      this.tamperByte = false;
+      const proto = this.store.getProtocol(this.selectedProtocolId);
+      if (proto.ok) {
+        const block2Runs = proto.protocol.plannedRuns.filter((r) => Number(r.plannedBlock) === 2);
+        const toDrop = block2Runs.length ? block2Runs : proto.protocol.plannedRuns.slice(Math.floor(proto.protocol.plannedRuns.length / 2));
+        for (const r of toDrop) this.droppedIds.add(r.runId);
+      }
+      this.renderRunChecklist();
+      await this.runSelectedAudit();
+    });
+
     document.querySelector("#btn-tamper-hash")?.addEventListener("click", async () => {
       this.tamperByte = !this.tamperByte;
       this.renderRunChecklist();
@@ -312,25 +326,43 @@ class RegistryPage {
     if (!box || !report) return;
     box.replaceChildren();
 
-    const pill = document.createElement("div");
-    const isClean = report.verdict === "VERIFIED_COMPLETE";
-    pill.className = `verdict-pill ${isClean ? "verdict-ok" : "verdict-alert"}`;
-    pill.textContent = `${report.verdict}`;
+    const pillRow = document.createElement("div");
+    pillRow.className = "verdict-row";
+
+    const runPill = document.createElement("div");
+    const isRunClean = report.verdict === "VERIFIED_COMPLETE";
+    runPill.className = `verdict-pill ${isRunClean ? "verdict-ok" : "verdict-alert"}`;
+    runPill.textContent = report.runComplianceStatus
+      ? `Runs: ${report.runComplianceStatus} (${report.verdict})`
+      : `Runs: ${report.verdict}`;
+    pillRow.append(runPill);
+
+    if (report.modelEstimabilityStatus) {
+      const modelPill = document.createElement("div");
+      const isModelClean = report.modelStatus === "FULL_RANK";
+      modelPill.className = `verdict-pill ${isModelClean ? "verdict-ok" : "verdict-alert"}`;
+      modelPill.textContent = `Model: ${report.modelEstimabilityStatus}`;
+      pillRow.append(modelPill);
+    }
 
     const summary = document.createElement("p");
     summary.className = "verdict-summary";
     summary.textContent = report.summary;
 
-    box.append(pill, summary);
+    box.append(pillRow, summary);
 
     if (report.statisticalImpact) {
       const s = report.statisticalImpact;
+      const lockedDenom = s.requiredRank ?? s.baselineRank;
+      const dEffText = s.dEfficiencyComparable && s.reportedDEfficiency !== null
+        ? `${s.reportedDEfficiency}%${s.dEfficiencyDrop !== null && s.dEfficiencyDrop > 0 ? ` (drop ${s.dEfficiencyDrop}%)` : ""}`
+        : "N/A (rank lost)";
       const stats = document.createElement("div");
       stats.className = "stat-strip";
       const pairs = [
-        ["Rank", `${s.reportedRank} / ${s.baselineRank}`],
-        ["D-Efficiency", `${s.reportedDEfficiency}% (drop ${s.dEfficiencyDrop}%)`],
-        ["Max Collinearity", `${s.maxPrimaryCorr}`],
+        ["Locked Model Rank", `${s.reportedRank} / ${lockedDenom}${s.fullRank ? " (Full)" : " (LOST)"}`],
+        ["D-Efficiency", dEffText],
+        ["Max |cos(X₁)|", `${s.maxPrimaryCorr}`],
         ["Missing Runs", `${report.missingRuns.length}`],
       ];
       for (const [k, v] of pairs) {

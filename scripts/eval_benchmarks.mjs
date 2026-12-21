@@ -131,12 +131,12 @@ for (const c of auditSpecs) {
 const repairSpecs = [
   { id: "REP-01", label: "Unblocked 2^3: 1 run spoiled (true parity expected)", preset: "llm_prompt_eval", spoil: ["R03"], shifts: [], expectedRegime: "true_parity" },
   { id: "REP-02", label: "Unblocked 2^3: 2 runs spoiled (full rank recovery)", preset: "llm_prompt_eval", spoil: ["R02", "R06"], shifts: [], expectedRegime: "rank_recovery" },
-  { id: "REP-03", label: "Blocked 2^3 Espresso: R03 spoiled + R07 B2->B1 (D-eff tie, 50% block |r| cut)", preset: "coffee_blocked", spoil: ["R03"], shifts: [{ runId: "R07", block: 1 }], expectedRegime: "block_confounding_cut" },
-  { id: "REP-04", label: "Blocked 2^3 Espresso: R03 spoiled only (D-eff tie, block |r| 0.25->0)", preset: "coffee_blocked", spoil: ["R03"], shifts: [], expectedRegime: "block_confounding_cut" },
-  { id: "REP-05", label: "Blocked 2^(4-1) Polymer: R03 spoiled (optimizer D-eff +12.29%, VIF 5->1.73)", preset: "polymer_res4", spoil: ["R03"], shifts: [], expectedRegime: "optimizer_gain" },
-  { id: "REP-06", label: "Blocked 2^(4-1) Polymer: 2 runs spoiled (rank lost -> restored)", preset: "polymer_res4", spoil: ["R01", "R04"], shifts: [], expectedRegime: "optimizer_gain" },
-  { id: "REP-07", label: "doe-paper 2^(7-3) Res IV: 2 runs spoiled + unplanned Block 2", preset: "screening_73", spoil: ["R02", "R09"], shifts: [{ runId: "R14", block: 2 }, { runId: "R15", block: 2 }], expectedRegime: "rank_recovery" },
-  { id: "REP-08", label: "Undo/VIF Consistency: Espresso crisis -> Apply +1 -> Undo #1 -> Undo #2", preset: "coffee_blocked", undoCheck: true, expectedRegime: "undo_consistency" },
+  { id: "REP-03", label: "Blocked 2^3 Espresso: R03 spoiled + R07 B2->B1 (D-eff tie, 50% block |cos| cut)", preset: "coffee_blocked", spoil: ["R03"], shifts: [{ runId: "R07", block: 1 }], expectedRegime: "block_confounding_cut" },
+  { id: "REP-04", label: "Blocked 2^3 Espresso: Empty Block 2 (R05-R08 lost -> locked rank 4/5, NOT 4/4 100%)", preset: "coffee_blocked", spoil: ["R05", "R06", "R07", "R08"], shifts: [], expectedRegime: "empty_block_locked" },
+  { id: "REP-05", label: "Blocked 2^(4-1) Polymer (Block=AB): R01+R03 spoiled in B1, rescued in B2 (same +2 cost: VIF 3->1.5, blk 0.5->0)", preset: "polymer_res4", spoil: ["R01", "R03"], shifts: [], expectedRegime: "block_confounding_cut" },
+  { id: "REP-06", label: "Blocked 2^(4-1) Polymer: Empty Block 2 (R05-R08 lost -> rank 3/6; +3 rescues rank vs +4 exact)", preset: "polymer_res4", spoil: ["R05", "R06", "R07", "R08"], shifts: [], expectedRegime: "fewer_runs_rank_recovery" },
+  { id: "REP-07", label: "doe-paper 2^(7-3) Res IV: 2 runs spoiled + unplanned Block 2 (same +2 cost: D-eff +2.88%, VIF 2.4->1.16)", preset: "screening_73", spoil: ["R02", "R09"], shifts: [{ runId: "R14", block: 2 }, { runId: "R15", block: 2 }], expectedRegime: "optimizer_gain" },
+  { id: "REP-08", label: "Undo/VIF & Replication Switch Integrity: Undo restores exact VIF; switching to FL-SCREEN-73 clears Lab B", preset: "coffee_blocked", undoCheck: true, expectedRegime: "undo_consistency" },
 ];
 
 for (const r of repairSpecs) {
@@ -144,6 +144,7 @@ for (const r of repairSpecs) {
   s.loadPreset(r.preset);
   if (r.undoCheck) {
     const base = s.diagnose();
+    await s.prepareReplicationSheet("eval-rep", "reversal");
     s.simulateCrisis();
     const crisis = s.diagnose();
     s.setViewMode("repair_comparison");
@@ -151,12 +152,15 @@ for (const r of repairSpecs) {
     const postApply = s.diagnose();
     const u1 = s.undoLastChange();
     const u2 = s.undoLastChange();
+    s.loadPreset("screening_73");
+    const repClearedOnSwitch = s.replicationSheet === null && s.replicationComparison === null;
     const pass = postApply.plannedRescueRunIds.length === 1
       && u1.diagnosis.current.dEfficiency === crisis.current.dEfficiency
       && u1.diagnosis.current.maxVif === crisis.current.maxVif
       && JSON.stringify(u1.diagnosis.current.vifs) === JSON.stringify(crisis.current.vifs)
       && u2.diagnosis.current.dEfficiency === base.current.dEfficiency
-      && u2.diagnosis.current.maxVif === base.current.maxVif;
+      && u2.diagnosis.current.maxVif === base.current.maxVif
+      && repClearedOnSwitch;
     results.repair.push({
       id: r.id,
       label: r.label,
@@ -166,6 +170,7 @@ for (const r of repairSpecs) {
       afterDeff: postApply.current.dEfficiency,
       undo1VifMatch: u1.diagnosis.current.maxVif === crisis.current.maxVif,
       undo2Clean: u2.diagnosis.severity === "intact",
+      repClearedOnSwitch,
     });
     continue;
   }
@@ -182,6 +187,20 @@ for (const r of repairSpecs) {
   let regimeMatch = postDiag.current.fullRank && postDiag.current.dEfficiency >= diag.current.dEfficiency;
   if (r.expectedRegime === "true_parity") {
     regimeMatch = regimeMatch && prop.parityWithExact === true && prop.recommendedId === "exact_rerun";
+  } else if (r.expectedRegime === "empty_block_locked") {
+    regimeMatch = regimeMatch
+      && diag.severity === "rank_deficient"
+      && diag.current.rank === 4
+      && diag.current.requiredRank === 5
+      && diag.current.dEfficiencyComparable === false
+      && diag.current.unestimableTerms.includes("Block(2 vs 1)")
+      && prop.repairBlock === 2;
+  } else if (r.expectedRegime === "fewer_runs_rank_recovery") {
+    regimeMatch = regimeMatch
+      && diag.current.rank === 3
+      && diag.current.requiredRank === 6
+      && dOpt.runsToAdd < exact.runsToAdd
+      && dOpt.restoresFullRank === true;
   } else if (r.expectedRegime === "block_confounding_cut") {
     regimeMatch = regimeMatch && dOpt.maxBlockConfoundingAfter < exact.maxBlockConfoundingAfter;
   } else if (r.expectedRegime === "optimizer_gain") {

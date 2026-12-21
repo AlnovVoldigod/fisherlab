@@ -94,6 +94,11 @@ export class BenchStore {
     };
   }
 
+  currentProtocolKey() {
+    const id = this.lockedEnvelope?.protocolId ?? this.linkedProtocolId ?? "UNREGISTERED";
+    return `${this.presetId}|${id}|${this.plan?.seed ?? ""}`;
+  }
+
   async prepareReplicationSheet(seed = "independent-lab-b", mode = "blank") {
     const sheet = await this.exportReplicationSheet(seed);
     const origAnalysis = this.analyze();
@@ -119,7 +124,14 @@ export class BenchStore {
       return { ...r, y, status };
     });
 
-    this.replicationSheet = { ...sheet, runs };
+    this.replicationSheet = {
+      ...sheet,
+      runs,
+      protocolKey: this.currentProtocolKey(),
+      sourceBenchVersion: this.benchVersion,
+      sourcePresetId: this.presetId,
+      sourceTitle: this.label,
+    };
     this.recomputeReplicationComparison();
     return {
       ok: true,
@@ -139,7 +151,8 @@ export class BenchStore {
   }
 
   recomputeReplicationComparison() {
-    if (!this.replicationSheet) {
+    if (!this.replicationSheet || this.replicationSheet.protocolKey !== this.currentProtocolKey()) {
+      this.replicationSheet = null;
       this.replicationComparison = null;
       return null;
     }
@@ -209,6 +222,9 @@ export class BenchStore {
     this.viewMode = "run_sheet";
     this.lastRepairProposal = null;
     this.lockedEnvelope = null;
+    this.lastSealReceipt = null;
+    this.replicationSheet = null;
+    this.replicationComparison = null;
     return {
       ok: true,
       presetId: this.presetId,
@@ -229,8 +245,10 @@ export class BenchStore {
     const use3FI = options.include3FI ?? false;
     const use2FI = options.include2FI ?? (this.plan.factors <= 3);
     const useBlock = options.includeBlock ?? "auto";
+    const plannedBlocks = Array.from(new Set(this.plan.runs.map((r) => Number(r.plannedBlock ?? 1)))).sort((a, b) => a - b);
     return analyzeExperiment(this.runs, this.plan.factorCodes, {
       includeBlock: useBlock,
+      lockedBlocks: plannedBlocks,
       include2FI: use2FI,
       include3FI: use3FI,
     });
@@ -391,7 +409,12 @@ export class BenchStore {
     // Recompute ALL derived diagnostics & repair proposals strictly from the restored runs matrix
     this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
     if (this.replicationSheet) {
-      this.recomputeReplicationComparison();
+      if (this.replicationSheet.protocolKey !== this.currentProtocolKey()) {
+        this.replicationSheet = null;
+        this.replicationComparison = null;
+      } else {
+        this.recomputeReplicationComparison();
+      }
     }
     return {
       ok: true,

@@ -1,0 +1,78 @@
+# FisherLab — Labeled Evaluation Results, Conformance Separation & Honest Limits
+
+Reproduce all 24 labeled evaluation cases locally (zero API keys, zero dependencies, Node 22+):
+```shell
+node scripts/eval_benchmarks.mjs
+node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
+```
+
+---
+
+## 1. Labeled Evaluation Summary (24 / 24 PASS)
+
+| Category | Metric | Verified Result | Notes |
+|---|---|---|---|
+| **A. `cognizant-ai-labs/doe-paper` Ground Truth** | Exact textbook match (`Q1`–`Q4`) | **4 / 4 (100%)** | Exact 8-word `2^(7-3)` Res IV defining relation (zero 5-letter hallucinations), unreplicated `2^3` effects + Lenth PSE, blocked `2^2` Type-III ANOVA SS/F/p, replicated `2^3` Bonferroni outlier on Run #11 (`t = 28.86`, `Cook's D = 0.99`, 0 false outlier flags) |
+| **B. Cross-Origin Audit — True Positive Rate** | Dropped runs, block shifts, 1-byte SHA-256 tamper | **6 / 6 (100%)** | Catches `MISSING_RUNS_DETECTED`, `BLOCK_DRIFT_DETECTED`, and `TAMPERED_PROTOCOL` across `FL-COFFEE-2026`, `FL-POLYMER-2026`, `FL-SCREEN-73` |
+| **B. Cross-Origin Audit — False Positive Rate** | Intact preregistered controls | **0 / 4 (0%)** | Clean executions across all 4 registered protocols return `VERIFIED_COMPLETE` |
+| **B. Fail-Closed Protocol Identity** | Unregistered custom design & unknown ID | **2 / 2 (100%)** | Custom `UNREGISTERED` designs are refused locally before opening any consent card (never substituted with `FL-COFFEE-2026`); unknown IDs return `PROTOCOL_NOT_FOUND` on Origin B |
+| **C. Partial-Run Repair & Undo/VIF Integrity** | Rank recovery, honest parity detection, Undo VIF sync | **8 / 8 (100%)** | Includes exact Undo #1 / Undo #2 VIF equality regression check (`REP-08`) |
+
+---
+
+## 2. Honest Repair Trade-off Breakdown (When D-Optimal Helps vs. Ties)
+
+FisherLab does **not** claim D-optimal optimization always beats naive re-runs. Instead, it computes both side by side and explicitly states the regime:
+
+| Case | Design & Failure | Damaged Matrix | Exact Re-run (Planned) | Minimum D-Optimal (Planned) | Honest Verdict Shown in UI |
+|---|---|---|---|---|---|
+| `REP-01` | Unblocked `2^3` (`FL-LLM-EVAL-2026`), 1 run spoiled | Rank 4/4, D-eff 96.1% | `+1` → **100%** (VIF 1.0, blk 0) | `+1` → **100%** (VIF 1.0, blk 0) | **True parity** — optimizer adds zero value; recommends simpler Exact Re-run |
+| `REP-03` | Blocked `2^3` (`FL-COFFEE-2026`), `R03` spoiled + `R07` B2→B1 | Rank 5/5, D-eff 92.31% | `+1` → **94.41%** (VIF 1.333, blk **0.50**) | `+1` → **94.41%** (VIF **1.25**, blk **0.25**) | **Same D-eff (94.41%)** — NOT a D-eff win; Composite-Score Rescue halves block `\|cos\|` (`0.50 → 0.25`) at same +1 cost. Foldover `+4` projects `95.32%` at 4× cost (unmeasured until run) |
+| `REP-04` | Blocked `2^3` (`FL-COFFEE-2026`), **Entire Block 2 lost (`R05–R08`)** | **Rank LOST 4/5**, D-eff **N/A**, `Block(2 vs 1)` unestimable | `+4` in Block 2 → **100%** (VIF 1.0) | `+4` in Block 2 → 94.41% (VIF 1.25) | **Locked model preserved** — never shrinks to 4/4 or 100%; explicitly warns fitting an unblocked 4-term model is a different model; recommends Exact Re-run (`+4` in Block 2) |
+| `REP-05` | Blocked `2^(4-1)` (`FL-POLYMER-2026`, `Block = AB`), `R01+R03` spoiled in B1 (rescued in B2) | **Rank LOST 5/6**, D-eff **N/A** | `+2` → 79.37% (**VIF 3.0**, blk **0.50**) | `+2` → 79.37% (**VIF 1.5**, blk **0.00**) | **Same +2 cost, Day-1 block closed:** Composite-Score Rescue halves Max VIF (`3.0 → 1.5`) and eliminates block confounding (`0.50 → 0`) |
+| `REP-06` | Blocked `2^(4-1)` (`FL-POLYMER-2026`), **Entire Block 2 lost (`R05–R08`)** | **Rank LOST 3/6**, D-eff **N/A** | `+4` → **100%** (VIF 1.0) | `+3` → 90.71% (VIF 1.286) | **Budget trade-off:** restores full 6/6 rank in 1 fewer run (`+3` vs `+4`), or operator picks `+4` for 100% orthogonality |
+| `REP-07` | `2^(7-3)` Res IV (`FL-SCREEN-73`), 2 spoiled + unplanned Block 2 | Rank 9/9, D-eff 80.56% | `+2` → 87.88% (VIF 2.40, blk 0.50) | `+2` → **90.76%** (**VIF 1.161**, blk **0.25**) | **Composite-search advantage at identical +2 budget** (`+2.88%` D-eff, VIF halved) |
+
+---
+
+## 3. Known Limitations & What These Numbers Do NOT Prove
+
+1. **Planned Rescue Runs Are Not Measured Data:** Applying `+1`, `+2`, `+3`, or `+4` rescue runs adds rows labeled `planned (unmeasured)`. Projected D-efficiency and VIF reflect the locked design matrix *assuming* those runs will be executed; actual bias reduction only happens after running them in the lab and logging `y`.
+2. **Bounded Composite-Score Search (Not Global Optimum Guarantee):** `Composite-Score Rescue` evaluates a deterministic composite score (full rank first, then D-efficiency, minus column-cosine and 2FI alias penalties) over exhaustive single/pair searches for `k <= 4` and greedy searches up to 4 runs for larger `k`. It is intentionally labeled as bounded composite search, not an unbounded global D-optimal guarantee.
+3. **Model Class Scope:** `doe-repair-core` models 2-level factorial and fractional-factorial linear + 2FI + additive block models (`k = 2..7`). Heatmap cells display uncentered column cosines `|cos(X₁)|` alongside exact alias matrix `A = (X₁ᵀX₁)⁻¹X₁ᵀX₂` (undefined when rank-deficient). It does not cover curved Response Surface designs (CCD/Box-Behnken), mixture designs, or random-effects / split-plot variance components.
+3. **Static Registry Storage:** Origin B stores seeded protocols plus browser-local locked records (`localStorage`) so it remains a 100% static Open Agentic Website with zero central database. Production institutional preregistration requires a shared append-only backend (e.g., D1/R2/OSF).
+4. **Automated Benchmarks Are Not Human Decision Evidence:** Passing 24/24 deterministic cases proves mathematical and protocol-audit correctness; proving that humans actually make faster, more accurate experimental decisions than with spreadsheets requires independent human testing (see [`PILOT_PROTOCOL.md`](PILOT_PROTOCOL.md)).
+5. **Local Checker vs. Global Runners:** On the author's Indonesian residential ISP, IPv6 connections (`2606:4700:...`) to Cloudflare occasionally experience mid-handshake `ECONNRESET` during `check_site.mjs` runs, whereas IPv4 TLSv1.3 and browser verification pass cleanly. Always record exact `PASS` / `WARN` / `SKIPPED` lines from the official checker (never conflate zero-key UI actions with `P2 page.model`).
+
+---
+
+## 4. Official Checker & Live Real-Agent Verification Log (PASS / WARN / SKIPPED Separated)
+
+Verified on **2026-12-21 UTC** after deploying commit `18b0cd7` (`fisherlab-bench.pages.dev`, `fisherlab-registry.pages.dev`, `fisherlab-router.fisherlab-alnov.workers.dev`):
+
+### A. Official Stage 1 Conformance (`conformance/check_site.mjs`) & Partner Check (`check_partner.mjs`)
+| Target | PASS | WARN | SKIPPED / Environmental Note |
+|---|---|---|---|
+| **Live HTTPS Origin A (`https://fisherlab-bench.pages.dev/`)** | `S1`, `S2 (HTTPS)`, `M1`, `M2 (CORS *)`, `M3`, `M4 (publisher_funded)`, `M5`, `L1`, `N1`–`N12`, `F1`, `R1`, `P1 page.runs`, `P3 page.grounded`, `P4 page.asks` (DOM dialog opened & declined), `P5 page.partner` (Consent Card opened & declined), `P6 page.key` — **Overall `Result: PASS`** | `P2 page.model` warned once on local Windows ISP run (real-request visit hit intermittent ISP IPv6 reset; verified separately via `P2 PASS` on local host against the exact same live Workers AI router AND via live HTTPS browser run below) | `CONFORMANCE_OTARI_API_KEY` not set (Otari BYOK path skipped in automated CLI; `byok_router: https://api.otari.ai/api/v1` verified via `M4` & manifest rules) |
+| **Live HTTPS Origin B (`https://fisherlab-registry.pages.dev/`)** | All 20 published-file HTTPS checks (`S1`, `S2`, `M1`–`M5`, `L1`, `N1`–`N12`, `F1`, `R1`) **PASS**; full local Chrome Stage 1 against live Workers AI router **PASS** including `P1`, **`P2 page.model` (200 OK from `@cf/meta/llama-3.3-70b-instruct-fp8-fast`)**, `P3`, `P4 page.asks`, `P6` | Live HTTPS Chrome `check_site.mjs` hit local Indonesian ISP IPv6 `ECONNRESET` inside `guard_proxy.mjs`; live browser load returned 48/48 HTTP `200` and live LLM replies with 0 console errors | Same `CONFORMANCE_OTARI_API_KEY` note above |
+| **Live `check_partner.mjs` (both directions)** | `https://fisherlab-registry.pages.dev/protocol_registry` callable from `https://fisherlab-bench.pages.dev` (**`OK`**) and vice versa (**`OK`**) | Pages clean-URL redirect `/bridge/action-bridge.html -> /bridge/action-bridge` (followed cleanly by runtime) | None |
+
+### B. Live HTTPS Regression & Real End-to-End Neuro-SAN Agent Flow (0 Console Errors)
+1. **Undo / VIF Synchronization (`https://fisherlab-bench.pages.dev/`):**
+   - Baseline Espresso: `100%` D-eff, `VIF 1`, `INTACT`.
+   - Crisis (`Spoil R03 + Shift R07`): `92.31% (-7.69%)`, `|r| 0.4286 · VIF 1.247`, `CONFOUNDED`.
+   - Apply `+1 Planned Rescue Run` (`R09-FIX`, badge `planned (unmeasured)`): `94.41% proj. (-5.59%)`, `|r| 0.25 · VIF 1.25`, measured-only D-eff still shown as `92.31%`.
+   - **Undo #1:** `#kpi-corr` (`VIF 1.247`), `#damage-banner` (`Max VIF: 1.247`), and `#repair-compare-grid` (`1.247`) all matched verbatim (zero stale post-repair VIF).
+   - **Undo #2:** Restored `100%`, `VIF 1`, `INTACT`, banner hidden.
+2. **Fail-Closed `UNREGISTERED` Custom Design (`https://fisherlab-bench.pages.dev/`):**
+   - Generated custom `2^(4-1)` run-sheet (`Registry ID: UNREGISTERED (custom/unsealed)`).
+   - Clicking `Verify Live on Protocol Registry (Origin B, Zero-Key)` kept `#bridge-consent-card` hidden and displayed `Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED)` (never substituted `FL-COFFEE-2026`).
+3. **Non-Espresso Preset (`Polymer 3D-Print 2^(4-1) Res IV`, `FL-POLYMER-2026`):**
+   - Spoiling `R03` caused `5 / 6 (LOST)` rank (`D-eff 0%`, `VIF ∞`), and the honest trade-off callout reported `Optimizer advantage: Minimum D-Optimal (+2) achieves 87.94% projected D-eff (+12.29% vs Exact Re-run's 75.65%, max VIF 1.733 vs 5)`.
+4. **Live End-to-End Neuro-SAN Cross-Origin Agent Flow (Keyless Publisher-Funded Workers AI):**
+   - **Prompt:** `"Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 1."`
+   - **Consent Card:** `Contact FisherLab Protocol Registry on your behalf? fisherlab-registry.pages.dev · est. ~186 tokens "audit FL-COFFEE-2026 with run R03 dropped and run R07 shifted to block 1"` → clicked **Allow**.
+   - **Origin B Execution:** `AGENT registry_clerk @ fisherlab-registry.pages.dev` executed `website_audit_execution` (`472ms`, `status: "succeeded"`).
+   - **Final Grounded Reply (`32.1s`, 0 console errors):**
+     > `The audit of protocol FL-COFFEE-2026 detected MISSING_RUNS_DETECTED with one run (R03) missing and one run (R07) shifted to block 1. The protocol integrity is valid with a matching SHA-256 hash (ef55210889fb9edb6ab42ae5fae52e61e49d867ca5d407fa01d2ff6adcbb890e). The D-efficiency dropped by 7.69 due to the changes.`
+

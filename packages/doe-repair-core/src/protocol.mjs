@@ -193,18 +193,29 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     }
   }
 
-  // Evaluate statistical integrity impact of missing/drifted runs
+  // Evaluate statistical integrity impact under the LOCKED protocol model columns
+  // (never silently drop a block column when a whole block goes missing!)
+  const plannedBlocks = Array.from(
+    new Set(envelope.plannedRuns.map((r) => Number(r.plannedBlock ?? 1))),
+  ).sort((a, b) => a - b);
+  const lockedBlocks = Array.from(
+    new Set([...plannedBlocks, ...usableReported.map((r) => Number(r.block ?? r.plannedBlock ?? 1))]),
+  ).sort((a, b) => a - b);
+
   const baselineAlias = computeAliasMatrix(
     envelope.plannedRuns.map((r) => ({ ...r, block: r.plannedBlock, actualLevels: r.plannedLevels, status: "completed" })),
     factorCodes,
-    { includeBlock: "auto", usePlannedLevels: true },
+    { includeBlock: "auto", lockedBlocks: plannedBlocks, usePlannedLevels: true },
   );
   const reportedAlias = computeAliasMatrix(usableReported, factorCodes, {
     includeBlock: "auto",
+    lockedBlocks,
     usePlannedLevels: false,
   });
 
-  const dEfficiencyDrop = roundNum((baselineAlias.dEfficiency ?? 0) - (reportedAlias.dEfficiency ?? 0), 2);
+  const dEfficiencyDrop = (baselineAlias.fullRank && reportedAlias.fullRank)
+    ? roundNum((baselineAlias.dEfficiency ?? 0) - (reportedAlias.dEfficiency ?? 0), 2)
+    : null;
   let verdict = "VERIFIED_COMPLETE";
   const findings = [];
 
@@ -224,20 +235,35 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     if (verdict === "VERIFIED_COMPLETE") verdict = "DEVIATIONS_FOUND";
     findings.push(`${extraRuns.length} unreported extra run(s) found outside preregistration.`);
   }
+  if (reportedAlias.emptyLockedBlocks?.length > 0) {
+    findings.push(`Entire planned block(s) empty: Block ${reportedAlias.emptyLockedBlocks.join(", ")} (0 active runs).`);
+  }
   if (!reportedAlias.fullRank) {
-    findings.push(`Rank loss: unestimable terms [${reportedAlias.unestimableTerms.join(", ")}].`);
+    findings.push(`Locked model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank}): unestimable terms [${reportedAlias.unestimableTerms.join(", ")}].`);
   }
   if (repairRunsIncluded.length > 0) {
-    findings.push(`${repairRunsIncluded.length} disclosed repair run(s) appended; post-repair D-efficiency is ${reportedAlias.dEfficiency}%.`);
+    findings.push(`${repairRunsIncluded.length} disclosed repair run(s) appended; post-repair D-efficiency is ${reportedAlias.fullRank ? `${reportedAlias.dEfficiency}%` : "N/A (rank lost)"}.`);
   }
+
+  const matchedCompletedCount = usableReported.length - repairRunsIncluded.length;
+  const runComplianceStatus = verdict === "VERIFIED_COMPLETE"
+    ? `${matchedCompletedCount}/${envelope.plannedRuns.length} runs match protocol`
+    : `${matchedCompletedCount}/${envelope.plannedRuns.length} planned runs matched (${missingRuns.length} missing, ${blockDrifts.length} shifted)`;
+  const modelStatus = reportedAlias.fullRank ? "FULL_RANK" : "MODEL_RANK_DEFICIENT";
+  const modelEstimabilityStatus = reportedAlias.fullRank
+    ? `Full rank (${reportedAlias.rank}/${reportedAlias.requiredRank})`
+    : `Model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank} — unestimable: ${reportedAlias.unestimableTerms.join(", ")})`;
 
   return {
     ok: true,
     protocolId: envelope.protocolId,
     verdict,
+    modelStatus,
+    runComplianceStatus,
+    modelEstimabilityStatus,
     integrity,
     plannedCount: envelope.plannedRuns.length,
-    matchedCompletedCount: usableReported.length - repairRunsIncluded.length,
+    matchedCompletedCount,
     repairRunCount: repairRunsIncluded.length,
     missingRuns,
     blockDrifts,
@@ -245,17 +271,22 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     extraRuns,
     statisticalImpact: {
       baselineRank: baselineAlias.rank,
+      requiredRank: reportedAlias.requiredRank,
       reportedRank: reportedAlias.rank,
       fullRank: reportedAlias.fullRank,
       unestimableTerms: reportedAlias.unestimableTerms,
-      baselineDEfficiency: baselineAlias.dEfficiency,
-      reportedDEfficiency: reportedAlias.dEfficiency,
+      emptyPlannedBlocks: reportedAlias.emptyLockedBlocks ?? [],
+      baselineDEfficiency: baselineAlias.fullRank ? baselineAlias.dEfficiency : null,
+      reportedDEfficiency: reportedAlias.fullRank ? reportedAlias.dEfficiency : null,
+      dEfficiencyComparable: reportedAlias.fullRank && baselineAlias.fullRank,
       dEfficiencyDrop,
       maxPrimaryCorr: reportedAlias.maxPrimaryCorr,
       maxBlockConfounding: reportedAlias.maxBlockConfounding,
       maxMainAlias: reportedAlias.maxMainAlias,
     },
-    summary: findings.length ? findings.join(" ") : "All preregistered runs present in planned blocks with intact SHA-256 commitment.",
+    summary: findings.length
+      ? findings.join(" ")
+      : "All preregistered runs present in planned blocks with intact SHA-256 commitment and full-rank locked model.",
   };
 }
 

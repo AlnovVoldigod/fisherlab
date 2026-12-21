@@ -23,6 +23,7 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
   const activeRuns = runs.filter((r) => r.status !== "spoiled" && r.status !== "dropped");
   const primary = buildModelMatrix(activeRuns, factorCodes, {
     includeBlock: options.includeBlock ?? "auto",
+    lockedBlocks: options.lockedBlocks,
     include2FI: false,
     include3FI: false,
     usePlannedLevels: options.usePlannedLevels ?? false,
@@ -120,13 +121,17 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
 
   return {
     activeRunCount: activeRuns.length,
+    modelBlocks: primary.modelBlocks,
+    observedBlocks: primary.uniqueBlocks,
+    emptyLockedBlocks: primary.emptyLockedBlocks,
     primaryTerms: primaryNames,
     secondaryTerms: secondaryTerms.map((t) => t.name),
     rank: quality.rank,
     requiredRank: primary.terms.length,
     fullRank: quality.fullRank,
     unestimableTerms,
-    dEfficiency: roundNum(quality.dEfficiency, 2),
+    dEfficiency: quality.fullRank ? roundNum(quality.dEfficiency, 2) : 0,
+    dEfficiencyComparable: quality.fullRank,
     vifs: Object.fromEntries(primaryNames.map((name, idx) => [name, quality.vifs[idx] === Infinity ? null : roundNum(quality.vifs[idx], 3)])),
     maxVif: quality.maxVif === Infinity ? null : roundNum(quality.maxVif, 3),
     infiniteVif: quality.maxVif === Infinity || !quality.fullRank,
@@ -182,8 +187,9 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
     include2FI = q2.fullRank && completed.length >= twoFiCandidate.terms.length;
   }
 
-  const { X, terms, uniqueBlocks } = buildModelMatrix(completed, factorCodes, {
+  const { X, terms, uniqueBlocks, modelBlocks, emptyLockedBlocks } = buildModelMatrix(completed, factorCodes, {
     includeBlock,
+    lockedBlocks: options.lockedBlocks,
     include2FI,
     include3FI,
     usePlannedLevels: options.usePlannedLevels ?? false,
@@ -191,10 +197,17 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
 
   const fit = fitOLS(X, y);
   if (!fit.ok) {
+    const depNames = (fit.quality?.dependentCols || []).map((i) => terms[i]?.name).filter(Boolean);
+    const emptyNote = emptyLockedBlocks.length
+      ? ` Empty planned block(s): Block ${emptyLockedBlocks.join(", ")}.`
+      : "";
     return {
       ok: false,
-      reason: fit.reason,
+      reason: `${fit.reason}${depNames.length ? ` Unestimable locked term(s): [${depNames.join(", ")}].` : ""}${emptyNote}`,
       completedCount: completed.length,
+      modelTerms: terms.map((t) => t.name),
+      unestimableTerms: depNames,
+      emptyLockedBlocks,
       quality: fit.quality,
     };
   }

@@ -20,6 +20,26 @@ test("Protocol Registry seeds 4 verified SHA-256 protocols including doe-paper 2
   assert.equal(unknown.ok, false);
   assert.equal(unknown.verdict, "PROTOCOL_NOT_FOUND");
 
+  // Polymer 2^(4-1) must be full-rank 6/6 and separate run compliance from model estimability
+  const polyClean = await store.auditExecution({ protocolId: "FL-POLYMER-2026" });
+  assert.equal(polyClean.verdict, "VERIFIED_COMPLETE");
+  assert.equal(polyClean.modelStatus, "FULL_RANK");
+  assert.equal(polyClean.statisticalImpact.reportedRank, 6);
+  assert.equal(polyClean.statisticalImpact.requiredRank, 6);
+  assert.equal(polyClean.statisticalImpact.reportedDEfficiency, 100);
+
+  // Empty Block 2 (R05-R08 dropped) on FL-COFFEE-2026 must preserve locked 5-column model (rank 4/5, N/A D-eff)
+  const emptyBlock = await store.auditExecution({
+    protocolId: "FL-COFFEE-2026",
+    droppedRunIds: ["R05", "R06", "R07", "R08"],
+  });
+  assert.equal(emptyBlock.verdict, "MISSING_RUNS_DETECTED");
+  assert.equal(emptyBlock.modelStatus, "MODEL_RANK_DEFICIENT");
+  assert.equal(emptyBlock.statisticalImpact.reportedRank, 4);
+  assert.equal(emptyBlock.statisticalImpact.requiredRank, 5);
+  assert.equal(emptyBlock.statisticalImpact.dEfficiencyComparable, false);
+  assert.ok(emptyBlock.statisticalImpact.unestimableTerms.includes("Block(2 vs 1)"));
+
   const screen = store.getProtocol("FL-SCREEN-73");
   assert.equal(screen.ok, true);
   assert.equal(screen.protocol.resolution, 4);

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>doe-repair-core — Public Source, Fixtures, License &amp; Live Reproducer (FisherLab)</title>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    .code-wrap { max-width: 980px; margin: 24px auto 48px; padding: 0 20px; display: flex; flex-direction: column; gap: 18px; }
+    .file-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .file-card { background: #fbfbfa; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .file-card a { font: 700 13px var(--mono); color: var(--cobalt-dark); text-decoration: none; }
+    .file-card a:hover { text-decoration: underline; }
+    .file-card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .live-out { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-x: auto; margin-top: 12px; }
+    @media (max-width: 760px) { .file-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <div>
+          <div class="brand-name">doe-repair-core · Public Source &amp; Evidence</div>
+          <div class="brand-sub">Zero-dependency Isomorphic ESM Package · Apache-2.0 License · Accessible Without Login</div>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <a class="nav-link" href="../">&larr; Back to FisherLab Bench</a>
+        <a class="nav-link" href="https://fisherlab-registry.pages.dev/">Protocol Registry (Origin B) &rarr;</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="code-wrap">
+    <section class="panel">
+      <h1>Public Source Modules, Fixtures &amp; Reproducible Verification</h1>
+      <p>
+        Every mathematical module powering <strong>FisherLab Bench</strong> and <strong>FisherLab Protocol Registry</strong> is served directly below as readable ES modules under the <a href="./files/LICENSE.txt">Apache-2.0 License</a> (zero npm dependencies, zero authentication required).
+      </p>
+      <div class="toolbar-actions" style="margin-top: 12px;">
+        <button type="button" id="btn-run-live-checks" class="primary-btn">Re-run Core &amp; Edge-Case Checks Live in This Browser</button>
+        <a class="ghost-btn" href="./files/EVALUATION.md" style="text-decoration:none;">Read EVALUATION.md</a>
+        <a class="ghost-btn" href="./files/PILOT_PROTOCOL.md" style="text-decoration:none;">Read PILOT_PROTOCOL.md</a>
+        <a class="ghost-btn" href="./files/LICENSE.txt" style="text-decoration:none;">Apache-2.0 LICENSE</a>
+      </div>
+      <pre id="live-check-output" class="live-out">Click "Re-run Core &amp; Edge-Case Checks Live in This Browser" to execute the deployed ESM modules directly in your browser (including empty-block locked rank, Polymer 2^(4-1) orthogonality, doe-paper Q1-Q4, and SHA-256 tamper checks).</pre>
+    </section>
+
+    <section class="panel">
+      <h2>Isomorphic Core Library (<code>packages/doe-repair-core/src/</code>)</h2>
+      <div class="file-grid">
+        <div class="file-card">
+          <a href="../js/core/index.mjs">src/index.mjs</a>
+          <p>Public library entrypoint exporting design, analysis, repair, and SHA-256 protocol functions.</p>
+        </div>
+        <div class="file-card">
+          <a href="../js/core/linalg.mjs">src/linalg.mjs</a>
+          <p>Zero-dependency Gauss-Jordan inversion, column-pivot rank, D-efficiency, VIF, OLS, exact F/t distributions.</p>
+        </div>
+        <div class="file-card">
+          <a href="../js/core/design.mjs">src/design.mjs</a>
+          <p>GF(2) defining relation solver, orthogonal fractional blocking, Mulberry32 seeded randomization, locked-block model matrix builder.</p>
+        </div>
+        <div class="file-card">
+          <a href="../js/core/analysis.mjs">src/analysis.mjs</a>
+          <p>Numerical alias matrix A = (X₁ᵀX₁)⁻¹X₁ᵀX₂, uncentered column cosines, Type-III blocked ANOVA, Lenth PSE, Bonferroni R-student &amp; Cook's D.</p>
+        </div>
+        <div class="file-card">
+          <a href="../js/core/repair.mjs">src/repair.mjs</a>
+          <p>Locked-model failure diagnosis, empty-block detection, bounded composite-score rescue search, honest parity/trade-off explainer.</p>
+        </div>
+        <div class="file-card">
+          <a href="../js/core/protocol.mjs">src/protocol.mjs</a>
+          <p>Canonical JSON Web Crypto SHA-256 commitment, 1-byte tamper detection, locked-model missing-run/block-drift auditor, replication comparator.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>CLI, Test Fixtures, Evaluation Harness &amp; License</h2>
+      <div class="file-grid">
+        <div class="file-card">
+          <a href="./files/package.json">package.json</a>
+          <p>Package manifest (<code>doe-repair-core</code>, Apache-2.0, Node 22+ / browser ESM, zero runtime deps).</p>
+        </div>
+        <div class="file-card">
+          <a href="./files/doe-repair.mjs">bin/doe-repair.mjs</a>
+          <p>CLI supporting <code>plan</code>, <code>repair</code>, <code>seal</code>, <code>audit</code>, and <code>analyze</code>.</p>
+        </div>
+        <div class="file-card">
+          <a href="./files/core.test.mjs">test/core.test.mjs</a>
+          <p>Unit test fixtures reproducing all 4 queries from <code>cognizant-ai-labs/doe-paper</code> plus repair and SHA-256 tests.</p>
+        </div>
+        <div class="file-card">
+          <a href="./files/eval_benchmarks.mjs">scripts/eval_benchmarks.mjs</a>
+          <p>Reproducible labeled benchmark harness covering textbook, audit TPR/FPR, fail-closed unregistered refusal, empty-block rank, and Undo/VIF consistency.</p>
+        </div>
+        <div class="file-card">
+          <a href="./files/EVALUATION.md">EVALUATION.md</a>
+          <p>Full benchmark table, official Stage 1 conformance PASS/WARN/SKIPPED log, live agent trace, and honest limitations.</p>
+        </div>
+        <div class="file-card">
+          <a href="./files/LICENSE.txt">LICENSE (Apache-2.0)</a>
+          <p>Full Apache License 2.0 text for FisherLab and <code>doe-repair-core</code> (reference runtime carries its own <code>../runtime/LICENSE.txt</code>).</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Reproduce Locally (Node 22+, Zero Dependencies)</h2>
+      <pre class="live-out"># Run unit &amp; regression tests
+node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
+
+# Run labeled evaluation benchmark suite
+node scripts/eval_benchmarks.mjs
+
+# Run official Open Agentic Web Stage 1 conformance check
+node ../agentic-web-ref/conformance/check_site.mjs https://fisherlab-bench.pages.dev/
+node ../agentic-web-ref/conformance/check_site.mjs https://fisherlab-registry.pages.dev/</pre>
+    </section>
+  </main>
+
+  <script type="module">
+    import {
+      generateFactorialPlan,
+      analyzeExperiment,
+      diagnoseRunSheet,
+      proposeRepairStrategies,
+      createPublicProtocolEnvelope,
+      verifyProtocolIntegrity,
+      auditExecutionAgainstProtocol,
+    } from "../js/core/index.mjs";
+    import { BenchStore } from "../js/bench-store.js";
+
+    const out = document.querySelector("#live-check-output");
+    document.querySelector("#btn-run-live-checks")?.addEventListener("click", async () => {
+      const lines = [];
+      const check = (name, ok, detail) => lines.push(`[${ok ? "PASS" : "FAIL"}] ${name} — ${detail}`);
+
+      // 1. doe-paper Q1: 2^(7-3) Res IV exact 8-word relation
+      const q1 = generateFactorialPlan({ factors: 7, fractionPower: 3, generators: ["E=ABC", "F=BCD", "G=ACD"], seed: "browser-q1" });
+      check("doe-paper Q1 2^(7-3) Res IV", q1.definingWords.length === 8 && q1.resolution === 4, q1.definingRelation);
+
+      // 2. Empty Block 2 locked model (Espresso R05-R08 dropped)
+      const sEmpty = new BenchStore();
+      for (const id of ["R05", "R06", "R07", "R08"]) sEmpty.markRunEvent({ runId: id, status: "spoiled" });
+      const dEmpty = sEmpty.diagnose();
+      check(
+        "Empty Block 2 preserves locked 5-column model",
+        dEmpty.current.rank === 4 && dEmpty.current.requiredRank === 5 && !dEmpty.current.fullRank && dEmpty.current.unestimableTerms.includes("Block(2 vs 1)") && !dEmpty.current.dEfficiencyComparable,
+        `rank=${dEmpty.current.rank}/${dEmpty.current.requiredRank}, unestimable=[${dEmpty.current.unestimableTerms.join(",")}], dEffComparable=${dEmpty.current.dEfficiencyComparable}`,
+      );
+
+      // 3. Polymer 2^(4-1) orthogonal blocking & Bench/Protocol parity
+      const sPoly = new BenchStore();
+      sPoly.loadPreset("polymer_res4");
+      const dPoly = sPoly.diagnose();
+      const envPoly = await createPublicProtocolEnvelope(sPoly.plan, { protocolId: "FL-POLYMER-2026" });
+      const audPoly = await auditExecutionAgainstProtocol(envPoly, sPoly.runs);
+      check(
+        "Polymer 2^(4-1) blocked orthogonality & Bench=Registry agreement",
+        dPoly.current.rank === 6 && dPoly.current.requiredRank === 6 && dPoly.current.dEfficiency === 100 && audPoly.statisticalImpact.reportedRank === 6 && audPoly.statisticalImpact.requiredRank === 6 && audPoly.modelStatus === "FULL_RANK",
+        `${sPoly.plan.blockGenerator}, Bench=${dPoly.current.rank}/${dPoly.current.requiredRank} (${dPoly.current.dEfficiency}%), Registry=${audPoly.runComplianceStatus} | ${audPoly.modelEstimabilityStatus}`,
+      );
+
+      // 4. Undo/VIF exact match + Replication cleared on preset switch
+      const sUndo = new BenchStore();
+      await sUndo.prepareReplicationSheet("browser-rep", "reversal");
+      sUndo.loadPreset("screening_73");
+      const repCleared = sUndo.replicationSheet === null && sUndo.replicationComparison === null;
+      check("Replication cleared on protocol switch (Espresso -> FL-SCREEN-73)", repCleared, `replicationSheet=${sUndo.replicationSheet}`);
+
+      // 5. Fail-closed UNREGISTERED custom design
+      const sCustom = new BenchStore();
+      sCustom.createCustomDesign({ title: "Browser Custom Trial", factors: 4, fractionPower: 1, blocks: 1, seed: "browser-custom" });
+      const sum = sCustom.buildAnonymousAuditSummary();
+      check("Fail-closed UNREGISTERED custom design", !sum.isRegistered && sum.protocolId === "UNREGISTERED", sum.requestPreview);
+
+      // 6. 1-byte SHA-256 tamper detection
+      const intact = await verifyProtocolIntegrity(envPoly);
+      const tampered = await verifyProtocolIntegrity({ ...envPoly, title: envPoly.title + "!" });
+      check("Web Crypto SHA-256 1-byte tamper detection", intact.valid && !tampered.valid, `intact=${intact.valid}, tampered=${tampered.valid}`);
+
+      const passCount = lines.filter((l) => l.startsWith("[PASS]")).length;
+      out.textContent = `Live Browser Re-Verification (${passCount}/${lines.length} PASS — executed locally from ../js/core/index.mjs):\n\n` + lines.join("\n");
+    });
+  </script>
+</body>
+</html>
