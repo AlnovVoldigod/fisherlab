@@ -13,6 +13,10 @@ class BenchPage {
   }
 
   init() {
+    const requestedPreset = new URLSearchParams(window.location.search).get("preset");
+    if (requestedPreset && Object.hasOwn(PRESET_CATALOG, requestedPreset)) {
+      this.store.loadPreset(requestedPreset, { resetVersion: true });
+    }
     this.bindEvents();
     this.render();
   }
@@ -150,16 +154,11 @@ class BenchPage {
     });
 
     document.querySelector("#btn-drop-block2")?.addEventListener("click", () => {
-      const b2 = this.store.runs.filter((r) => Number(r.plannedBlock) === 2 && r.status !== "spoiled" && r.status !== "dropped");
-      const targets = b2.length ? b2 : this.store.runs.slice(Math.floor(this.store.runs.length / 2));
-      if (targets.length === 0) return;
-      this.store._pushUndo();
-      const targetIds = new Set(targets.map((r) => r.runId));
-      this.store.runs = this.store.runs.map((r) => (
-        targetIds.has(r.runId) ? { ...r, status: "spoiled", note: "Entire Block 2 lost" } : r
-      ));
-      this.store.benchVersion += 1;
-      this.store.lastRepairProposal = this.store.proposeRepairs();
+      if (this.store.simulatePlannedBlockLoss(2).ok) this.render();
+    });
+
+    document.querySelector("#btn-reset-repair-blocks")?.addEventListener("click", () => {
+      this.store.setRepairBlockAvailability(null);
       this.render();
     });
 
@@ -435,6 +434,11 @@ class BenchPage {
     }
 
     this.renderPresetBar();
+    const block2Button = document.querySelector("#btn-drop-block2");
+    const block2Hint = document.querySelector("#bench-block2-hint");
+    const canLoseBlock2 = this.store.plannedBlockLossTargets(2).length > 0;
+    if (block2Button) block2Button.disabled = !canLoseBlock2;
+    if (block2Hint) block2Hint.hidden = canLoseBlock2;
     this.renderKpiStrip(diag);
     this.renderDecisionBanner(diag);
     this.renderWorkspaceMode(diag);
@@ -484,9 +488,11 @@ class BenchPage {
       btn.type = "button";
       btn.className = `preset-pill${p.id === this.store.presetId ? " active" : ""}`;
       btn.textContent = p.label;
+      btn.setAttribute("aria-pressed", String(p.id === this.store.presetId));
       btn.addEventListener("click", () => {
         this.store.loadPreset(p.id);
         this.render();
+        bar.querySelector(".preset-pill.active")?.focus({ preventScroll: true });
       });
       bar.append(btn);
     }
@@ -521,7 +527,7 @@ class BenchPage {
 
     const sevClass = diag.severity === "intact" ? "ok" : (diag.severity === "degraded" ? "warn" : "bad");
     const vifText = cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—");
-    const projectedTag = diag.plannedRescueRunIds.length ? " proj." : "";
+    const projectedTag = diag.measuredCount < diag.usableCount ? " projected" : "";
     const dEffText = !cur.fullRank
       ? "N/A (Rank Lost)"
       : (diag.unplannedBlockAdded
@@ -531,6 +537,11 @@ class BenchPage {
     set("#kpi-deff", dEffText, sevClass);
     set("#kpi-corr", `|cos| ${cur.maxPrimaryCorr} · VIF ${vifText}`, (!cur.fullRank || cur.maxPrimaryCorr > 0.2 || (cur.maxVif !== null && cur.maxVif > 1.2)) ? "bad" : "ok");
     set("#kpi-status", diag.severity.toUpperCase().replace("_", " "), sevClass);
+    const measurements = document.querySelector("#measurement-summary");
+    if (measurements) {
+      const measuredRank = diag.measuredOnly ? `${diag.measuredOnly.rank}/${diag.measuredOnly.requiredRank}` : "not available";
+      measurements.textContent = `Responses recorded: ${diag.measuredCount}/${diag.usableCount} active runs. Measured-only locked rank: ${measuredRank}. The design cards above include active planned rows.`;
+    }
 
     const relEl = document.querySelector("#defining-relation-line");
     if (relEl) {
@@ -610,7 +621,7 @@ class BenchPage {
     comparePanel.hidden = !isCompare;
 
     if (isCompare) {
-      this.renderRepairComparison(this.store.proposeRepairs());
+      this.renderRepairComparison(this.store.lastRepairProposal ?? this.store.proposeRepairs());
     } else {
       this.renderRunSheet(diag);
     }
@@ -685,11 +696,7 @@ class BenchPage {
       yInput.value = r.y === null || r.y === undefined ? "" : String(r.y);
       yInput.addEventListener("change", () => {
         const parsed = yInput.value.trim() === "" ? null : Number(yInput.value);
-        this.store.markRunEvent({
-          runId: r.runId,
-          y: parsed,
-          status: parsed !== null && r.status === "planned" ? "completed" : r.status,
-        });
+        this.store.markRunEvent({ runId: r.runId, y: parsed });
         this.render();
       });
       tdY.append(yInput);
@@ -722,6 +729,31 @@ class BenchPage {
   }
 
   renderRepairComparison(proposal) {
+    const blockDetails = document.querySelector("#repair-scope-details");
+    const blockOptions = document.querySelector("#repair-block-options");
+    if (blockDetails && blockOptions) {
+      const blocks = proposal.diagnosis.lockedBlocks;
+      const showing = blocks.length > 1;
+      blockDetails.hidden = !showing;
+      if (showing) {
+        const selected = new Set(proposal.searchScope.repairBlocks);
+        blockOptions.replaceChildren(...blocks.map((block) => {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.dataset.repairBlock = String(block);
+          input.checked = selected.has(block);
+          input.addEventListener("change", () => {
+            const available = [...blockOptions.querySelectorAll("input:checked")].map((el) => Number(el.dataset.repairBlock));
+            this.store.setRepairBlockAvailability(available);
+            this.render();
+            blockOptions.querySelector('[data-repair-block="' + block + '"]')?.focus({ preventScroll: true });
+          });
+          label.append(input, document.createTextNode(" Block " + block));
+          return label;
+        }));
+      }
+    }
     const tradeoffEl = document.querySelector("#repair-tradeoff-callout");
     if (tradeoffEl) {
       tradeoffEl.textContent = proposal.honestTradeoff || "";
@@ -955,6 +987,14 @@ class BenchPage {
     meta.textContent = `Completed runs: ${res.completedCount} | R² = ${res.rSquared} | Residual df = ${res.residual.df}`
       + (res.rmse !== null ? ` | RMSE = ${res.rmse}` : " | Unreplicated (Lenth PSE active)");
     box.append(meta);
+    if (res.inferenceStatus === "numerically-exact-fit" || res.inferenceStatus === "unavailable") {
+      const note = document.createElement("p");
+      note.className = "meta-sub";
+      note.textContent = res.inferenceStatus === "numerically-exact-fit"
+        ? "The model fits to numerical precision. Effects are shown, but F-tests and outlier flags need measurable residual variance."
+        : "Residual variance could not be estimated. F-tests and outlier flags are unavailable.";
+      box.append(note);
+    }
 
     const tbl = document.createElement("table");
     tbl.className = "data-table compact";
@@ -992,7 +1032,9 @@ class BenchPage {
       const alert = document.createElement("div");
       alert.className = "outlier-alert";
       const o = res.flaggedOutliers[0];
-      alert.textContent = `Outlier Glitch Flagged: ${o.runId} (y = ${o.y}, fitted = ${o.fitted}, R-student t = ${o.externalStud}, Cook's D = ${o.cooksD}, Bonferroni p = ${o.bonferroniP}).`;
+      const t = o.externalStudUnbounded ? "unbounded" : (o.externalStud ?? "unavailable");
+      const p = o.bonferroniP === null ? "unavailable" : (o.bonferroniP < 0.000001 ? "< 0.000001" : o.bonferroniP);
+      alert.textContent = `Outlier Glitch Flagged: ${o.runId} (y = ${o.y}, fitted = ${o.fitted}, R-student t = ${t}, Cook's D = ${o.cooksD}, Bonferroni p = ${p}).`;
       if (res.withoutOutliers) {
         alert.textContent += ` Removing ${res.withoutOutliers.removedRunIds.join(", ")} cuts RMSE from ${res.rmse} to ${res.withoutOutliers.afterRmse}.`;
       }
@@ -1004,6 +1046,7 @@ class BenchPage {
     const sheetHost = document.querySelector("#replication-table-wrap");
     const plotHost = document.querySelector("#replication-forest-plot");
     const verdictEl = document.querySelector("#replication-verdict");
+    const provenance = document.querySelector("#replication-provenance");
     const dlBtn = document.querySelector("#btn-rep-download");
     if (!sheetHost || !plotHost || !verdictEl) return;
 
@@ -1014,11 +1057,17 @@ class BenchPage {
       this.store.replicationComparison = null;
     }
     if (dlBtn) dlBtn.disabled = !isMatchingProtocol;
+    if (provenance) {
+      provenance.textContent = !isMatchingProtocol ? "" : (sheet.mode === "blank"
+        ? "Lab B measurements are entered by you, not independently verified by this page."
+        : "Synthetic example derived from the original design and its estimates at load time. Edits do not turn it into independent evidence.");
+    }
     if (!isMatchingProtocol) {
       sheetHost.replaceChildren();
       plotHost.replaceChildren();
       verdictEl.textContent = `No Lab B replication loaded for ${this.store.label} (${this.store.plan.factors} factors, ${this.store.plan.runs.length} runs). Generate a fresh blinded sheet or load Lab B replication above.`;
       verdictEl.className = "meta-sub";
+      verdictEl.removeAttribute("title");
       return;
     }
 
@@ -1067,20 +1116,31 @@ class BenchPage {
     if (!comp || !comp.ok) {
       verdictEl.textContent = comp?.reason || "Enter at least 3 Lab B outcomes to compute cross-lab effect agreement.";
       verdictEl.className = "meta-sub";
+      verdictEl.removeAttribute("title");
       return;
     }
 
     const ok = comp.verdict === "CONSISTENT_DIRECTIONS";
-    verdictEl.className = `rep-verdict ${ok ? "ok" : "bad"}`;
-    verdictEl.textContent = `Replication Verdict: ${comp.verdict} (${comp.signMatches}/${comp.sharedTerms} factor signs consistent, ${comp.signReversals} sign reversal(s)).`;
+    const tone = !comp.comparableTerms ? "neutral" : (ok ? "ok" : "bad");
+    verdictEl.className = `rep-verdict ${tone}`;
+    const verdict = comp.comparableTerms
+      ? `${comp.signMatches}/${comp.comparableTerms} comparable point-estimate directions agree; ${comp.signReversals} reverse.`
+      : "Inconclusive: no shared effects have a comparable direction.";
+    const ambiguous = comp.inconclusiveTerms
+      ? ` ${comp.inconclusiveTerms} shared effect(s) were zero or near zero and are excluded.` : "";
+    const revision = sheet.sourceBenchVersion !== comp.originalBenchVersion
+      ? ` Lab B values are unchanged; comparison recalculated with Original v${comp.originalBenchVersion}.` : "";
+    verdictEl.textContent = verdict + ambiguous + revision + " Direction alone is not statistical replication.";
+    verdictEl.title = "Near-zero thresholds (effect units): Original " + comp.tolerance.original.toPrecision(3)
+      + ", Lab B " + comp.tolerance.replication.toPrecision(3) + ".";
 
     const rows = comp.rows;
-    const maxAbs = Math.max(1, ...rows.flatMap((r) => [Math.abs(r.originalEffect), Math.abs(r.replicationEffect)]));
+    const maxAbs = Math.max(Number.MIN_VALUE, ...rows.flatMap((r) => [Math.abs(r.originalEffect), Math.abs(r.replicationEffect)]));
     const width = 460;
     const rowH = 40;
     const padL = 52;
     const padR = 24;
-    const padT = 28;
+    const padT = 47;
     const height = padT + rows.length * rowH + 24;
     const zeroX = padL + (width - padL - padR) / 2;
     const halfSpan = (width - padL - padR) / 2 - 10;
@@ -1115,7 +1175,13 @@ class BenchPage {
     leg3.setAttribute("fill", "#b91c1c");
     leg3.setAttribute("font-weight", "600");
     leg3.textContent = "■ Sign Reversal";
-    svg.append(leg1, leg2, leg3);
+    const leg4 = document.createElementNS(ns, "text");
+    leg4.setAttribute("x", String(padL));
+    leg4.setAttribute("y", "33");
+    leg4.setAttribute("font-size", "11");
+    leg4.setAttribute("fill", "#526071");
+    leg4.textContent = "Lab B: direction inconclusive (gray)";
+    svg.append(leg1, leg2, leg3, leg4);
 
     // Zero axis line
     const axis = document.createElementNS(ns, "line");
@@ -1144,7 +1210,7 @@ class BenchPage {
       const origRect = document.createElementNS(ns, "rect");
       origRect.setAttribute("x", String(Math.min(zeroX, ox)));
       origRect.setAttribute("y", String(yBase + 6));
-      origRect.setAttribute("width", String(Math.max(2, Math.abs(ox - zeroX))));
+      origRect.setAttribute("width", String(r.originalEffect === 0 ? 0 : Math.max(2, Math.abs(ox - zeroX))));
       origRect.setAttribute("height", "10");
       origRect.setAttribute("rx", "2");
       origRect.setAttribute("fill", "#1d4ed8");
@@ -1155,10 +1221,10 @@ class BenchPage {
       const repRect = document.createElementNS(ns, "rect");
       repRect.setAttribute("x", String(Math.min(zeroX, rx)));
       repRect.setAttribute("y", String(yBase + 19));
-      repRect.setAttribute("width", String(Math.max(2, Math.abs(rx - zeroX))));
+      repRect.setAttribute("width", String(r.replicationEffect === 0 ? 0 : Math.max(2, Math.abs(rx - zeroX))));
       repRect.setAttribute("height", "10");
       repRect.setAttribute("rx", "2");
-      repRect.setAttribute("fill", r.sameSign ? "#047857" : "#b91c1c");
+      repRect.setAttribute("fill", r.sameSign === null ? "#64748b" : (r.sameSign ? "#047857" : "#b91c1c"));
       svg.append(repRect);
     });
     plotHost.append(svg);

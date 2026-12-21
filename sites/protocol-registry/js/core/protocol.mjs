@@ -322,49 +322,65 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
 }
 
 /**
- * Compares effect estimates between an original experiment and an independent replication.
+ * Compares point-estimate directions (not statistical replication). Only shared, finite
+ * effects above both an absolute floor in response units and a lab-relative floor
+ * are assigned a sign. Tolerances are numerical heuristics, not intervals or p-values.
  */
-export function compareReplicationEffects(originalEffects = [], replicationEffects = []) {
-  const repMap = new Map(replicationEffects.map((e) => [e.term, e]));
-  const rows = [];
+export function compareReplicationEffects(originalEffects = [], replicationEffects = [], options = {}) {
+  const finiteNonnegative = (v, fallback) => Number.isFinite(v) && v >= 0 ? v : fallback;
+  const absoluteTolerance = finiteNonnegative(options.absoluteTolerance, 1e-6);
+  const relativeTolerance = finiteNonnegative(options.relativeTolerance, 1e-6);
+  const unique = (effects) => new Map(effects
+    .filter((e) => typeof e?.term === "string" && Number.isFinite(e.effect))
+    .map((e) => [e.term, e.effect]));
+  const origMap = unique(originalEffects);
+  const repMap = unique(replicationEffects);
+  const pairs = [...origMap].flatMap(([term, effect]) => repMap.has(term)
+    ? [{ term, originalEffect: effect, replicationEffect: repMap.get(term) }] : []);
+  const tolerance = (key) => Math.max(absoluteTolerance, pairs.reduce(
+    (scale, row) => Math.max(scale, Math.abs(row[key])), 0,
+  ) * relativeTolerance);
+  const originalTolerance = tolerance("originalEffect");
+  const replicationTolerance = tolerance("replicationEffect");
+  const sign = (effect, threshold) => Math.abs(effect) <= threshold ? 0 : Math.sign(effect);
   let signMatches = 0;
   let signReversals = 0;
-  let shared = 0;
 
-  for (const orig of originalEffects) {
-    const rep = repMap.get(orig.term);
-    if (!rep || !Number.isFinite(orig.effect) || !Number.isFinite(rep.effect)) continue;
-    shared += 1;
-    const origSign = Math.abs(orig.effect) < 1e-6 ? 0 : Math.sign(orig.effect);
-    const repSign = Math.abs(rep.effect) < 1e-6 ? 0 : Math.sign(rep.effect);
-    const sameSign = origSign === repSign || origSign === 0 || repSign === 0;
-    if (sameSign) signMatches += 1;
-    else signReversals += 1;
-
-    const delta = rep.effect - orig.effect;
-    const relRatio = Math.abs(orig.effect) > 1e-6 ? rep.effect / orig.effect : null;
-    rows.push({
-      term: orig.term,
-      originalEffect: roundNum(orig.effect, 4),
-      replicationEffect: roundNum(rep.effect, 4),
-      delta: roundNum(delta, 4),
-      ratio: relRatio !== null ? roundNum(relRatio, 3) : null,
+  const rows = pairs.map(({ term, originalEffect, replicationEffect }) => {
+    const origSign = sign(originalEffect, originalTolerance);
+    const repSign = sign(replicationEffect, replicationTolerance);
+    const sameSign = origSign === 0 || repSign === 0 ? null : origSign === repSign;
+    if (sameSign === true) signMatches += 1;
+    if (sameSign === false) signReversals += 1;
+    const delta = replicationEffect - originalEffect;
+    const ratio = sameSign === null ? null : (replicationEffect / originalEffect);
+    return {
+      term,
+      originalEffect,
+      replicationEffect,
+      delta: Number.isFinite(delta) ? delta : null,
+      ratio: Number.isFinite(ratio) ? ratio : null,
+      direction: sameSign === null ? "INCONCLUSIVE" : (sameSign ? "MATCH" : "REVERSAL"),
       sameSign,
-    });
-  }
+    };
+  });
 
+  const comparableTerms = signMatches + signReversals;
   let verdict = "INSUFFICIENT_SHARED_TERMS";
-  if (shared > 0) {
-    if (signReversals === 0) verdict = "CONSISTENT_DIRECTIONS";
-    else if (signReversals < shared) verdict = "PARTIAL_DISAGREEMENT";
+  if (rows.length > 0) {
+    if (!comparableTerms) verdict = "INCONCLUSIVE_DIRECTIONS";
+    else if (signReversals === 0) verdict = "CONSISTENT_DIRECTIONS";
+    else if (signMatches > 0) verdict = "PARTIAL_DISAGREEMENT";
     else verdict = "SIGN_REVERSAL";
   }
-
   return {
     ok: true,
-    sharedTerms: shared,
+    sharedTerms: rows.length,
+    comparableTerms,
+    inconclusiveTerms: rows.length - comparableTerms,
     signMatches,
     signReversals,
+    tolerance: { absolute: absoluteTolerance, relative: relativeTolerance, original: originalTolerance, replication: replicationTolerance },
     verdict,
     rows,
   };

@@ -235,7 +235,7 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
     const ss = reducedFit.ok ? Math.max(0, reducedFit.sse - fit.sse) : null;
     const df = 1;
     const ms = ss !== null ? ss / df : null;
-    const fStat = ms !== null && fit.mse !== null && fit.mse > 0 ? ms / fit.mse : null;
+    const fStat = ms !== null && fit.hasResidualVariance ? ms / fit.mse : null;
     const pValue = fStat !== null && fit.dfResid > 0 ? fTestPValue(fStat, df, fit.dfResid) : null;
     // Coded -1/+1 factorial effect is 2 * beta_j (for block_indicator 0/1 it is 1 * beta_j)
     const effect = term.kind === "block_indicator" ? fit.beta[j] : 2 * fit.beta[j];
@@ -243,6 +243,7 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
       term: term.name,
       kind: term.kind,
       effect: roundNum(effect, 4),
+      effectEstimate: effect, // Full precision for direction comparisons, not the display value.
       beta: roundNum(fit.beta[j], 4),
       ss: ss !== null ? roundNum(ss, 4) : null,
       df,
@@ -284,9 +285,8 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
       residual: roundNum(d.residual, 4),
       leverage: roundNum(d.leverage, 4),
       internalStud: roundNum(d.internalStud, 3),
-      externalStud: d.externalStud === Infinity || d.externalStud === -Infinity
-        ? d.externalStud
-        : roundNum(d.externalStud, 3),
+      externalStud: Number.isFinite(d.externalStud) ? roundNum(d.externalStud, 3) : null,
+      externalStudUnbounded: d.externalStud === Infinity || d.externalStud === -Infinity,
       bonferroniP: bonferroniP !== null ? roundNum(bonferroniP, 6) : null,
       cooksD: roundNum(d.cooksD, 4),
       flagged,
@@ -342,6 +342,9 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
       ms: fit.mse !== null ? roundNum(fit.mse, 4) : null,
     },
     rmse: fit.sigma !== null ? roundNum(fit.sigma, 4) : null,
+    inferenceStatus: fit.dfResid === 0 ? "no-residual-df" : (fit.hasResidualVariance
+      ? "available"
+      : (Number.isFinite(fit.sigma) ? "numerically-exact-fit" : "unavailable")),
     rSquared: roundNum(fit.rSquared, 5),
     adjRSquared: roundNum(fit.adjRSquared, 5),
     dEfficiency: roundNum(fit.quality.dEfficiency, 2),

@@ -427,6 +427,10 @@ export function fitOLS(X, y) {
   const dfResid = n - p;
   const mse = dfResid > 0 ? sse / dfResid : null;
   const sigma = mse !== null ? Math.sqrt(mse) : null;
+  // For a numerically exact fit, roundoff is not evidence of experimental noise.
+  const responseScale = y.reduce((scale, yi, i) => Math.max(scale, Math.abs(yi), Math.abs(fitted[i])), 0);
+  const numericalTolerance = 64 * Number.EPSILON;
+  const hasResidualVariance = dfResid > 0 && Number.isFinite(sigma) && sigma > responseScale * numericalTolerance;
 
   // Hat diagonal h_ii = x_i^T (X^T X)^{-1} x_i
   const hatDiag = new Array(n);
@@ -443,7 +447,7 @@ export function fitOLS(X, y) {
     hatDiag[i] = Math.max(0, Math.min(1, h));
   }
 
-  const seBeta = mse !== null
+  const seBeta = hasResidualVariance
     ? inv.map((row, j) => Math.sqrt(Math.max(0, mse * row[j])))
     : new Array(p).fill(null);
 
@@ -457,14 +461,17 @@ export function fitOLS(X, y) {
     let internalStud = null;
     let externalStud = null;
     let cooksD = null;
-    if (mse !== null && mse > 0 && dfResid > 0 && h < 1 - 1e-9) {
+    if (hasResidualVariance && h < 1 - 1e-9) {
       internalStud = e / (sigma * Math.sqrt(oneMinusH));
       cooksD = ((internalStud * internalStud) / p) * (h / oneMinusH);
       if (dfResid > 1) {
-        const denom = sse * oneMinusH - e * e;
-        if (denom > 1e-14) {
+        const retainedSse = sse * oneMinusH;
+        const errorSquared = e * e;
+        const denom = retainedSse - errorSquared;
+        const denomTolerance = numericalTolerance * Math.max(retainedSse, errorSquared);
+        if (denom > denomTolerance) {
           externalStud = e * Math.sqrt((dfResid - 1) / denom);
-        } else {
+        } else if (denom >= -denomTolerance && e !== 0) {
           externalStud = Math.sign(e) * Infinity;
         }
       }
@@ -501,6 +508,7 @@ export function fitOLS(X, y) {
     sst,
     mse,
     sigma,
+    hasResidualVariance,
     rSquared,
     adjRSquared,
     invXtX: inv,

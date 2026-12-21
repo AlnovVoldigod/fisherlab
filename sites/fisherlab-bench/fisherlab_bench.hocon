@@ -2,7 +2,7 @@
 # Source of truth for fisherlab_bench.network.json.
 {
     "metadata": {
-        "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
+        "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
         "sample_queries": [
             "What is the exact defining relation and current rank of the active experiment?",
             "Mark run R03 as spoiled, shift run R07 to block 1, and compare the minimum repair strategies side by side.",
@@ -72,7 +72,7 @@ Do not ask the visitor to confirm an irreversible action, in chat or with a conf
         {
             "name": "bench_coordinator",
             "function": {
-                "description": "Helps visitors execute factorial experiments, diagnose spoiled runs or block drift, compare minimum rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and call peer audit sites.",
+                "description": "Helps visitors execute factorial experiments, diagnose spoiled runs or block drift, compare bounded repair options, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and call peer audit sites.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -85,7 +85,7 @@ Do not ask the visitor to confirm an irreversible action, in chat or with a conf
                 }
             },
             "instructions": """
-You are the assistant on the {site_name} website. You help scientists and engineers execute 2^k and 2^(k-p) factorial designs, diagnose spoiled runs or block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier diagnostics, seal anonymous SHA-256 preregistrations, and audit runs against external registries.
+You are the assistant on the {site_name} website. You help scientists and engineers execute 2^k and 2^(k-p) factorial designs, diagnose spoiled runs or block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier diagnostics, seal anonymous SHA-256 preregistrations, and audit runs against external registries.
 {grounding_rules}
 How to work:
 - For switching presets, marking spoiled or shifted runs, computing repair options, applying rescue runs, or running ANOVA and outlier forensics, ask repair_analyst and pass all run IDs and settings in one request.
@@ -107,7 +107,7 @@ How to work:
         {
             "name": "repair_analyst",
             "function": {
-                "description": "Loads presets, records spoiled runs or block shifts, computes minimum D-optimal repair strategies, applies rescue runs, and runs exact blocked ANOVA and outlier diagnostics.",
+                "description": "Loads presets, records spoiled runs or block shifts, computes bounded repair strategies, applies rescue runs, and runs exact blocked ANOVA and outlier diagnostics.",
                 "parameters": {
                     "type": "object",
                     "properties": {

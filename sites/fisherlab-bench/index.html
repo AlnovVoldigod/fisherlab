@@ -35,6 +35,7 @@
           When a run spoils, shifts to Day 2, or an entire block is lost mid-experiment, deterministic browser linear algebra preserves the locked protocol model columns, flags unestimable terms immediately, compares rescue strategies side by side (bounded composite-score search vs. exact re-run vs. foldover), and audits missing combinations against an independent Protocol Registry — while proprietary factor labels stay strictly inside browser-local <code>sly_data</code>.
         </p>
       </div>
+      <p class="hint"><a href="./code/#judge">Judge walkthrough: see the Polymer decision and proof</a></p>
       <div id="preset-bar" class="preset-bar" role="group" aria-label="Experiment presets"></div>
       <details id="custom-builder-drawer" class="builder-drawer">
         <summary>+ Build Your Own Custom 2<sup>k</sup> / 2<sup>k-p</sup> Factorial Design</summary>
@@ -97,6 +98,8 @@
       </div>
     </section>
 
+    <p id="measurement-summary" class="meta-sub" aria-live="polite"></p>
+
     <section class="panel workspace-panel" aria-labelledby="bench-heading">
       <div class="panel-toolbar">
         <div>
@@ -105,7 +108,7 @@
         </div>
         <div class="toolbar-actions">
           <button type="button" id="btn-sim-crisis" class="warn-btn">Simulate: Spoil R03 + Shift R07</button>
-          <button type="button" id="btn-drop-block2" class="warn-btn">Simulate: Lose Entire Block 2</button>
+          <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="bench-block2-hint">Simulate: Lose Entire Block 2</button>
           <button type="button" id="btn-toggle-view" class="primary-btn">Switch to Repair Comparison Table</button>
           <button type="button" id="btn-undo" class="ghost-btn" disabled>Undo</button>
           <button type="button" id="btn-export-rep" class="ghost-btn">Blinded Replication CSV</button>
@@ -114,6 +117,7 @@
 
       <div id="damage-banner" class="damage-banner" role="status" hidden></div>
 
+      <p id="bench-block2-hint" class="hint" hidden>No active planned Block 2 runs in this experiment.</p>
       <div id="view-run-sheet">
         <div class="table-wrap">
           <table class="data-table">
@@ -125,8 +129,14 @@
 
       <div id="view-repair-compare" hidden>
         <p class="compare-intro">
-          <strong>Explicit View Comparison:</strong> Every column compares the same model. If a new execution block requires an expanded model, these projections are separate from the locked-protocol audit. <em>Composite-Score Rescue</em> runs a bounded search (exhaustive up to 2 runs for k &le; 4, greedy up to 4 runs for larger k) balancing rank, D-efficiency, and collinearity penalties — not an unbounded global-optimum claim. Rescue rows are added as <em>planned (unmeasured)</em> runs until executed and measured.
+          <strong>Projected comparison:</strong> Every column uses the same model. A separate expanded model is identified when new blocks are introduced. The bounded search tests treatment and block combinations; it is not an exhaustive guarantee. Measure the proposed runs before drawing response conclusions.
         </p>
+        <details id="repair-scope-details" class="repair-scope" hidden>
+          <summary>Which original blocks can be revisited?</summary>
+          <p class="hint">Closing a block constrains the rescue search, not the locked model.</p>
+          <div id="repair-block-options" role="group" aria-label="Available repair blocks"></div>
+          <button type="button" id="btn-reset-repair-blocks" class="ghost-btn">Use suggested blocks</button>
+        </details>
         <div id="repair-tradeoff-callout" class="tradeoff-callout" role="status" hidden></div>
         <div id="repair-compare-grid" class="table-wrap"></div>
       </div>
@@ -162,12 +172,13 @@
         <div class="toolbar-actions">
           <input id="bench-rep-seed" type="text" class="seed-input" value="lab-b-2027" aria-label="Replication seed">
           <button type="button" id="btn-rep-blank" class="ghost-btn">Generate Blank Sheet</button>
-          <button type="button" id="btn-rep-consistent" class="primary-btn">Load Lab B Replication</button>
-          <button type="button" id="btn-rep-reversal" class="warn-btn">Simulate Sign Reversal</button>
+          <button type="button" id="btn-rep-consistent" class="primary-btn">Load Synthetic Lab B Example</button>
+          <button type="button" id="btn-rep-reversal" class="warn-btn">Load Synthetic Sign-Reversal Example</button>
           <button type="button" id="btn-rep-download" class="ghost-btn" disabled>Download CSV</button>
         </div>
       </div>
-      <p id="replication-verdict" class="meta-sub"></p>
+      <p id="replication-provenance" class="meta-sub"></p>
+      <p id="replication-verdict" class="meta-sub" aria-live="polite"></p>
       <div class="analysis-grid rep-grid">
         <div id="replication-table-wrap" class="table-wrap"></div>
         <div id="replication-forest-plot" class="forest-wrap"></div>

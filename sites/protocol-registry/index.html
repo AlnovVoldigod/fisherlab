@@ -95,14 +95,15 @@
         <div class="toolbar">
           <button type="button" id="btn-drop-r03" class="warn-btn">Simulate: Drop Run R03</button>
           <button type="button" id="btn-drop-and-shift" class="warn-btn">Simulate: Drop R03 + Shift R07</button>
-          <button type="button" id="btn-drop-block2" class="warn-btn">Simulate: Drop Entire Block 2</button>
+          <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="registry-block2-hint">Simulate: Drop Entire Block 2</button>
           <button type="button" id="btn-tamper-hash" class="ghost-btn">Flip 1 Byte in SHA-256</button>
           <button type="button" id="btn-reset-audit" class="ghost-btn">Restore Intact</button>
         </div>
 
+        <p id="registry-block2-hint" class="meta-sub" hidden>This protocol has no planned Block 2.</p>
         <div id="audit-verdict-box" class="verdict-box" aria-live="polite"></div>
 
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Experimental run checklist">
           <table class="data-table">
             <thead>
               <tr>
@@ -126,7 +127,7 @@
             <button type="button" id="btn-gen-replication" class="secondary-btn">Generate Blinded CSV</button>
           </div>
         </div>
-        <div id="replication-sheet-output"></div>
+        <div id="replication-sheet-output" aria-live="polite"></div>
       </section>
     </div>
 
@@ -135,6 +136,7 @@
       <p>Query preregistered protocols, run missing-run audits, compare replication effect estimates, or lock a new anonymous protocol commitment.</p>
       <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
       <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+      <div id="assistant-audit-output" class="verdict-box" aria-live="polite" hidden></div>
       <div id="agent-app">
         <div data-ns-slot="header"></div>
         <div class="assistant-panels">

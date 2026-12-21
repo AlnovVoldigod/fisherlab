@@ -132,7 +132,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "propose_repairs",
-    description: "Compute deterministic side-by-side partial repair strategies (Exact Re-run, Minimum D-Optimal Rescue, Targeted Foldover) for the active damaged or block-shifted bench, including rank restoration, D-efficiency, VIF, and 2FI alias metrics. Changes nothing.",
+    description: "Compute deterministic side-by-side partial repair strategies (Exact Re-run, Bounded Composite-Score Rescue, Targeted Foldover) for the active damaged or block-shifted bench, including rank restoration, D-efficiency, VIF, and 2FI alias metrics. Changes nothing.",
     effect: "read",
     inputSchema: {
       type: "object",
@@ -142,7 +142,13 @@ export function registerActions(actions) {
           type: "integer",
           minimum: 1,
           maximum: 6,
-          description: "Optional block number where rescue runs will be executed.",
+          description: "Optional legacy single block override; use availableBlocks for multiple possible blocks.",
+        },
+        availableBlocks: {
+          type: "array",
+          maxItems: 6,
+          items: { type: "integer", minimum: 1, maximum: 6 },
+          description: "Block numbers the laboratory can revisit. Empty means none; does not remove terms from the locked model.",
         },
       },
     },
@@ -170,7 +176,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "apply_repair",
-    description: "Append the chosen minimum rescue runs from propose_repairs to the active run-sheet (undoable via Undo button). Call only when the visitor asks to apply a repair strategy.",
+    description: "Append the chosen planned rescue runs from propose_repairs to the active run-sheet (undoable via Undo button). Call only when the visitor asks to apply a repair strategy.",
     effect: "write",
     inputSchema: {
       type: "object",

@@ -5,7 +5,7 @@
       "name": "fisherlab_bench",
       "front_man": "bench_coordinator",
       "hocon": "./fisherlab_bench.network.json",
-      "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
+      "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
       "tags": [
         "agentified-website",
         "design-of-experiments",

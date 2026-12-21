@@ -11,6 +11,9 @@
     .file-card { background: #fbfbfa; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
     .file-card a { font: 700 13px var(--mono); color: var(--cobalt-dark); text-decoration: none; }
     .file-card a:hover { text-decoration: underline; }
+    .judge-steps { padding-inline-start: 1.25rem; line-height: 1.55; }
+    .judge-steps li { margin-block: .45rem; }
+    .judge-evidence a, .file-card a { overflow-wrap: anywhere; }
     .file-card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
     .live-out { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-x: auto; margin-top: 12px; }
     @media (max-width: 760px) { .file-grid { grid-template-columns: 1fr; } }
@@ -34,20 +37,32 @@
   </header>
 
   <main class="code-wrap">
+    <section class="panel judge-evidence" id="judge" aria-labelledby="judge-title">
+      <h1 id="judge-title">Four runs lost. What can the experiment still tell you?</h1>
+      <p>FisherLab keeps the preregistered model fixed when runs go missing. Compare a recovery plan before spending another print run, then check the missing runs on a second site without sending factor names or outcomes.</p>
+      <ol class="judge-steps">
+        <li>Open the <a href="../?preset=polymer_res4">synthetic Polymer example in Bench</a>. Click <strong>Simulate: Lose Entire Block 2</strong>. The locked model drops from <strong>6/6 to 3/6</strong>. The missing block is not silently removed from the model.</li>
+        <li>Click <strong>Switch to Repair Comparison Table</strong>. <strong>Composite +3</strong> regains 6/6 rank at a projected <strong>90.71% D-efficiency</strong>; <strong>Exact +4</strong> regains 6/6 at <strong>100%</strong>. More precision costs one more run in this example. Neither option is measured data.</li>
+        <li>With the damaged sheet active, choose <strong>Verify Live on Protocol Registry (Origin B, Zero-Key)</strong>. Review the consent card. The second site checks both missing runs and model estimability. No login, API key, or model request is needed on this path.</li>
+      </ol>
+      <p><strong>Published Stage 1 evidence, 22 Dec 2026 (WIB), revision <code>2771829</code> only:</strong> the <a href="https://958c33a6.fisherlab-bench.pages.dev/">Bench release</a> and <a href="https://56f70559.fisherlab-registry.pages.dev/">Registry release</a> both returned P1-P6 PASS with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">official checker</a>. P2 used the publisher-funded router; Otari BYOK was not tested. This dated result is not certification of a later bundle.</p>
+      <p><a href="./files/JUDGE_HANDOFF.md">Full judge instructions and evidence notes</a> · <a href="./files/PILOT_PROTOCOL.md">Spreadsheet pilot protocol</a>. The repro ZIP includes the input CSVs and scorecard template. No pilot result has been measured.</p>
+    </section>
+
     <section class="panel">
-      <h1>Public Source Modules, Downloadable Repro ZIP &amp; Live Browser Verifier</h1>
+      <h2>Public Source, Repro ZIP &amp; Browser Checks</h2>
       <p>
         Every mathematical module powering <strong>FisherLab Bench</strong> and <strong>FisherLab Protocol Registry</strong> is served directly below as readable ES modules under the <a href="./files/LICENSE.txt">Apache-2.0 License</a> (zero npm dependencies, zero login required). Note: browser checks, unit tests, and the 28-case labeled harness overlap in coverage and should not be summed.
       </p>
       <div class="toolbar-actions" style="margin-top: 12px;">
         <button type="button" id="btn-run-live-checks" class="primary-btn">Run All 12 Core &amp; Regression Checks Live (Q1–Q4 + Edge Cases)</button>
         <a class="secondary-btn" href="./files/fisherlab-repro-kit.zip" download style="text-decoration:none;">Download Self-Contained Repro ZIP</a>
-        <a class="ghost-btn" href="./files/CHECKER_LOG.txt" style="text-decoration:none;">Official Checker Log</a>
+        <a class="ghost-btn" href="./files/CHECKER_EVIDENCE.md" style="text-decoration:none;">Stage 1 Evidence by Release</a>
         <a class="ghost-btn" href="./files/EVALUATION.md" style="text-decoration:none;">EVALUATION.md</a>
         <a class="ghost-btn" href="./files/PILOT_PROTOCOL.md" style="text-decoration:none;">PILOT_PROTOCOL.md</a>
         <a class="ghost-btn" href="./files/LICENSE.txt" style="text-decoration:none;">Apache-2.0 LICENSE</a>
       </div>
-      <pre id="live-check-output" class="live-out">Click "Run All 12 Core &amp; Regression Checks Live (Q1–Q4 + Edge Cases)" to execute all 4 doe-paper textbook benchmarks (Q1–Q4) plus 8 locked-model, 4-block, dominance, and tamper checks directly in your browser from ../js/core/index.mjs.</pre>
+      <pre id="live-check-output" class="live-out" aria-live="polite">Click "Run All 12 Core &amp; Regression Checks Live (Q1–Q4 + Edge Cases)" to execute all 4 doe-paper textbook benchmarks (Q1–Q4) plus 8 locked-model, 4-block, dominance, and tamper checks directly in your browser from ../js/core/index.mjs.</pre>
     </section>
 
     <section class="panel">
@@ -88,8 +103,8 @@
           <p>Single self-contained archive: extract and run <code>node --test</code> and <code>node scripts/eval_benchmarks.mjs</code> directly with Node 22+ (zero npm install).</p>
         </div>
         <div class="file-card">
-          <a href="./files/CHECKER_LOG.txt">CHECKER_LOG.txt</a>
-          <p>Verbatim official <code>conformance/check_site.mjs</code> + <code>check_partner.mjs</code> output from this deployed build (PASS / WARN / SKIPPED separated).</p>
+          <a href="./files/CHECKER_EVIDENCE.md">CHECKER_EVIDENCE.md</a>
+          <p>Versioned summary for the official checker: prior public PASS, earlier live FAIL, local WARN and the BYOK path not checked. This is not raw output or certification for an untested deployment.</p>
         </div>
         <div class="file-card">
           <a href="./files/package.json">package.json</a>
@@ -105,7 +120,7 @@
         </div>
         <div class="file-card">
           <a href="./files/eval_benchmarks.mjs">scripts/eval_benchmarks.mjs</a>
-          <p>Reproducible 28-case labeled benchmark harness (textbook, audit TPR/FPR, fail-closed unregistered, empty-block, unplanned B3, 4-block dominance).</p>
+          <p>Readable harness; download the ZIP to run it. Reproducible 28-case labeled benchmark (textbook, audit TPR/FPR, fail-closed unregistered, empty-block, unplanned B3, 4-block dominance).</p>
         </div>
         <div class="file-card">
           <a href="./files/EVALUATION.md">EVALUATION.md</a>
@@ -122,7 +137,8 @@
       <h2>Reproduce Locally From the Repro ZIP (Node 22+, Zero Dependencies)</h2>
       <pre class="live-out">unzip fisherlab-repro-kit.zip -d fisherlab-repro && cd fisherlab-repro
 node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
-node scripts/eval_benchmarks.mjs</pre>
+node scripts/eval_benchmarks.mjs
+node scripts/prepare_judge_pilot.mjs --check</pre>
     </section>
   </main>
 
@@ -141,96 +157,105 @@ node scripts/eval_benchmarks.mjs</pre>
     const close = (a, b, tol = 1e-2) => Number.isFinite(a) && Math.abs(a - b) <= tol;
     const out = document.querySelector("#live-check-output");
 
-    document.querySelector("#btn-run-live-checks")?.addEventListener("click", async () => {
+    const runButton = document.querySelector("#btn-run-live-checks");
+    runButton?.addEventListener("click", async () => {
+      runButton.disabled = true;
+      out.textContent = "Running local browser checks...";
       const lines = [];
-      const check = (name, ok, detail) => lines.push(`[${ok ? "PASS" : "FAIL"}] ${name} — ${detail}`);
+      try {
+        const check = (name, ok, detail) => lines.push(`[${ok ? "PASS" : "FAIL"}] ${name} — ${detail}`);
 
-      // 1. doe-paper Q1: 2^(7-3) Res IV exact 8-word defining relation
-      const q1 = generateFactorialPlan({ factors: 7, fractionPower: 3, generators: ["E=ABC", "F=BCD", "G=ACD"], seed: "browser-q1" });
-      check("1. doe-paper Q1: 2^(7-3) Res IV 8-word relation", q1.definingWords.length === 8 && q1.resolution === 4, q1.definingRelation);
+        // 1. doe-paper Q1: 2^(7-3) Res IV exact 8-word defining relation
+        const q1 = generateFactorialPlan({ factors: 7, fractionPower: 3, generators: ["E=ABC", "F=BCD", "G=ACD"], seed: "browser-q1" });
+        check("1. doe-paper Q1: 2^(7-3) Res IV 8-word relation", q1.runs.length === 16 && q1.resolution === 4 && [...q1.definingWords].sort().join(",") === ["I", "ABCE", "BCDF", "ACDG", "ADEF", "BDEG", "ABFG", "CEFG"].sort().join(","), q1.definingRelation);
 
-      // 2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE
-      const q2Rows = [[-1,-1,-1,45],[1,-1,-1,71],[-1,1,-1,48],[1,1,-1,65],[-1,-1,1,68],[1,-1,1,60],[-1,1,1,80],[1,1,1,65]];
-      const q2Runs = q2Rows.map(([A,B,C,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: 1, plannedBlock: 1, plannedLevels: {A,B,C}, actualLevels: {A,B,C}, status: "completed", y }));
-      const q2 = analyzeExperiment(q2Runs, ["A","B","C"], { include2FI: true, include3FI: true });
-      const q2m = Object.fromEntries(q2.anova.map((r) => [r.term, r.effect]));
-      check("2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE", q2.ok && close(q2m.A, 5, 1e-4) && close(q2m.C, 11, 1e-4) && close(q2m["A:C"], -16.5, 1e-4), `A=${q2m.A}, C=${q2m.C}, A:C=${q2m["A:C"]}, PSE=${q2.lenth?.pse}`);
+        // 2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE
+        const q2Rows = [[-1,-1,-1,45],[1,-1,-1,71],[-1,1,-1,48],[1,1,-1,65],[-1,-1,1,68],[1,-1,1,60],[-1,1,1,80],[1,1,1,65]];
+        const q2Runs = q2Rows.map(([A,B,C,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: 1, plannedBlock: 1, plannedLevels: {A,B,C}, actualLevels: {A,B,C}, status: "completed", y }));
+        const q2 = analyzeExperiment(q2Runs, ["A","B","C"], { include2FI: true, include3FI: true });
+        const q2m = Object.fromEntries(q2.anova.map((r) => [r.term, r.effect]));
+        check("2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE", q2.ok && Object.entries({A:5, B:3.5, C:11, "A:B":-4, "A:C":-16.5, "B:C":-11, "A:B:C":0.5}).every(([term, effect]) => close(q2m[term], effect, 1e-4)) && close(q2.lenth?.pse, 7.5, 1e-4), `A=${q2m.A}, C=${q2m.C}, A:C=${q2m["A:C"]}, PSE=${q2.lenth?.pse}`);
 
-      // 3. doe-paper Q3: Blocked 2^2 Type-III ANOVA exact SS/F/p
-      const q3Rows = [[1,-1,-1,52],[1,1,-1,61],[1,-1,1,55],[1,1,1,74],[2,-1,-1,56],[2,1,-1,64],[2,-1,1,58],[2,1,1,79]];
-      const q3Runs = q3Rows.map(([b,A,B,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: b, plannedBlock: b, plannedLevels: {A,B}, actualLevels: {A,B}, status: "completed", y }));
-      const q3 = analyzeExperiment(q3Runs, ["A","B"], { includeBlock: true, include2FI: true });
-      const q3m = Object.fromEntries(q3.anova.map((r) => [r.term, r]));
-      check("3. doe-paper Q3: Blocked 2^2 Type-III ANOVA", q3.ok && close(q3m["Block(2 vs 1)"].ss, 28.125, 1e-3) && close(q3m.A.ss, 406.125, 1e-3) && close(q3.residual.ss, 1.375, 1e-3), `SS_blk=${q3m["Block(2 vs 1)"].ss}, SS_A=${q3m.A.ss}, SS_res=${q3.residual.ss}`);
+        // 3. doe-paper Q3: Blocked 2^2 Type-III ANOVA exact SS/F/p
+        const q3Rows = [[1,-1,-1,52],[1,1,-1,61],[1,-1,1,55],[1,1,1,74],[2,-1,-1,56],[2,1,-1,64],[2,-1,1,58],[2,1,1,79]];
+        const q3Runs = q3Rows.map(([b,A,B,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: b, plannedBlock: b, plannedLevels: {A,B}, actualLevels: {A,B}, status: "completed", y }));
+        const q3 = analyzeExperiment(q3Runs, ["A","B"], { includeBlock: true, include2FI: true });
+        const q3m = Object.fromEntries(q3.anova.map((r) => [r.term, r]));
+        check("3. doe-paper Q3: Blocked 2^2 Type-III ANOVA", q3.ok && close(q3m["Block(2 vs 1)"]?.ss, 28.125, 1e-3) && close(q3m["Block(2 vs 1)"]?.fStat, 61.364, 0.1) && close(q3m["Block(2 vs 1)"]?.pValue, 0.004, 0.001) && close(q3m.A?.ss, 406.125, 1e-3) && close(q3m.A?.fStat, 886.091, 0.2) && close(q3.residual.ss, 1.375, 1e-3), `SS_blk=${q3m["Block(2 vs 1)"].ss}, SS_A=${q3m.A.ss}, SS_res=${q3.residual.ss}`);
 
-      // 4. doe-paper Q4: Replicated 2^3 Bonferroni outlier Run #11
-      const sQ4 = new BenchStore();
-      sQ4.loadPreset("glitch_outlier");
-      const q4 = sQ4.analyze({ include2FI: true, include3FI: false });
-      check("4. doe-paper Q4: Bonferroni outlier Run #11", q4.ok && q4.flaggedOutliers.length === 1 && q4.flaggedOutliers[0].runId === "R11", `flagged=${q4.flaggedOutliers[0]?.runId} (t=${q4.flaggedOutliers[0]?.externalStud}, D=${q4.flaggedOutliers[0]?.cooksD})`);
+        // 4. doe-paper Q4: Replicated 2^3 Bonferroni outlier Run #11
+        const sQ4 = new BenchStore();
+        sQ4.loadPreset("glitch_outlier");
+        const q4 = sQ4.analyze({ include2FI: true, include3FI: false });
+        check("4. doe-paper Q4: Bonferroni outlier Run #11", q4.ok && q4.flaggedOutliers.length === 1 && q4.flaggedOutliers[0].runId === "R11" && close(q4.flaggedOutliers[0].externalStud, 28.861, 0.005) && close(q4.flaggedOutliers[0].cooksD, 0.9905, 0.001), `flagged=${q4.flaggedOutliers[0]?.runId} (t=${q4.flaggedOutliers[0]?.externalStud}, D=${q4.flaggedOutliers[0]?.cooksD})`);
 
-      // 5. Empty Block 2 locked 5-column model (Espresso R05-R08 dropped)
-      const sEmpty = new BenchStore();
-      for (const id of ["R05", "R06", "R07", "R08"]) sEmpty.markRunEvent({ runId: id, status: "spoiled" });
-      const dEmpty = sEmpty.diagnose();
-      check("5. Empty Block 2 preserves locked 5-col model (4/5, N/A)", dEmpty.current.rank === 4 && dEmpty.current.requiredRank === 5 && !dEmpty.current.dEfficiencyComparable && dEmpty.current.unestimableTerms.includes("Block(2 vs 1)"), `rank=${dEmpty.current.rank}/${dEmpty.current.requiredRank}, deps=[${dEmpty.current.linearDependencies.map((x) => x.relation).join("; ")}]`);
+        // 5. Empty Block 2 locked 5-column model (Espresso R05-R08 dropped)
+        const sEmpty = new BenchStore();
+        for (const id of ["R05", "R06", "R07", "R08"]) sEmpty.markRunEvent({ runId: id, status: "spoiled" });
+        const dEmpty = sEmpty.diagnose();
+        check("5. Empty Block 2 preserves locked 5-col model (4/5, N/A)", dEmpty.current.rank === 4 && dEmpty.current.requiredRank === 5 && !dEmpty.current.dEfficiencyComparable && dEmpty.current.unestimableTerms.includes("Block(2 vs 1)"), `rank=${dEmpty.current.rank}/${dEmpty.current.requiredRank}, deps=[${dEmpty.current.linearDependencies.map((x) => x.relation).join("; ")}]`);
 
-      // 6. Unplanned Block 3 (Espresso R01 -> B3): locked 5-col separate from 6-col expanded
-      const sB3 = new BenchStore();
-      sB3.markRunEvent({ runId: "R01", block: 3 });
-      const dB3 = sB3.diagnose();
-      check("6. Unplanned Block 3 keeps locked 5-col separate from 6-col", dB3.current.requiredRank === 5 && !dB3.current.dEfficiencyComparable && dB3.dEfficiencyDrop === null && dB3.expandedBlockModel?.requiredRank === 6, `locked=${dB3.current.rank}/${dB3.current.requiredRank}, expanded=${dB3.expandedBlockModel?.rank}/${dB3.expandedBlockModel?.requiredRank} (${dB3.expandedBlockModel?.dEfficiency}%), delta=${dB3.dEfficiencyDrop}`);
+        // 6. Unplanned Block 3 (Espresso R01 -> B3): locked 5-col separate from 6-col expanded
+        const sB3 = new BenchStore();
+        sB3.markRunEvent({ runId: "R01", block: 3 });
+        const dB3 = sB3.diagnose();
+        check("6. Unplanned Block 3 keeps locked 5-col separate from 6-col", dB3.current.requiredRank === 5 && !dB3.current.dEfficiencyComparable && dB3.dEfficiencyDrop === null && dB3.expandedBlockModel?.requiredRank === 6, `locked=${dB3.current.rank}/${dB3.current.requiredRank}, expanded=${dB3.expandedBlockModel?.rank}/${dB3.expandedBlockModel?.requiredRank} (${dB3.expandedBlockModel?.dEfficiency}%), delta=${dB3.dEfficiencyDrop}`);
 
-      // 7. 4-Block repair dominance (2^3, 4 blk, 4 rep, seed='ordinary test', drop R01)
-      const pOrd = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 4, seed: "ordinary test" });
-      const rOrd = pOrd.runs.map((r, i) => (i === 0 ? { ...r, status: "spoiled" } : { ...r, status: "completed", y: 50 + i }));
-      const propOrd = proposeRepairStrategies(pOrd, rOrd);
-      check("7. 4-Block dominance ('ordinary test', drop R01): Exact +1 wins", propOrd.recommendedId === "exact_rerun" && propOrd.strategies.find((x) => x.id === "d_optimal_rescue").runsToAdd === 1, `recommended=${propOrd.recommendedId}, parity=${propOrd.parityWithExact}`);
+        // 7. 4-Block repair dominance (2^3, 4 blk, 4 rep, seed='ordinary test', drop R01)
+        const pOrd = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 4, seed: "ordinary test" });
+        const rOrd = pOrd.runs.map((r, i) => (i === 0 ? { ...r, status: "spoiled" } : { ...r, status: "completed", y: 50 + i }));
+        const propOrd = proposeRepairStrategies(pOrd, rOrd);
+        check("7. 4-Block dominance ('ordinary test', drop R01): Exact +1 wins", propOrd.recommendedId === "exact_rerun" && propOrd.strategies.find((x) => x.id === "d_optimal_rescue").runsToAdd === 1, `recommended=${propOrd.recommendedId}, parity=${propOrd.parityWithExact}`);
 
-      // 8. 4-Block generator full rank (2^3, 4 blk, 1 rep -> 7/7) & impossible 2^2 refused
-      const p4b = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 1, seed: "browser-4b" });
-      const d4b = diagnoseRunSheet(p4b, p4b.runs);
-      let threw = false;
-      try { generateFactorialPlan({ factors: 2, fractionPower: 0, blocks: 4, replicates: 1 }); } catch { threw = true; }
-      check("8. 4-Block 2^3 full rank 7/7 & impossible 2^2 refused", d4b.current.rank === 7 && d4b.current.requiredRank === 7 && threw, `${p4b.blockGenerator}, rank=${d4b.current.rank}/${d4b.current.requiredRank}, impossibleRefused=${threw}`);
+        // 8. 4-Block generator full rank (2^3, 4 blk, 1 rep -> 7/7) & impossible 2^2 refused
+        const p4b = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 1, seed: "browser-4b" });
+        const d4b = diagnoseRunSheet(p4b, p4b.runs);
+        let threw = false;
+        try { generateFactorialPlan({ factors: 2, fractionPower: 0, blocks: 4, replicates: 1 }); } catch { threw = true; }
+        check("8. 4-Block 2^3 full rank 7/7 & impossible 2^2 refused", d4b.current.rank === 7 && d4b.current.requiredRank === 7 && threw, `${p4b.blockGenerator}, rank=${d4b.current.rank}/${d4b.current.requiredRank}, impossibleRefused=${threw}`);
 
-      // 9. Polymer 2^(4-1) orthogonal Block=AB & Bench=Registry 6/6 agreement
-      const sPoly = new BenchStore();
-      sPoly.loadPreset("polymer_res4");
-      const dPoly = sPoly.diagnose();
-      const envPoly = await createPublicProtocolEnvelope(sPoly.plan, { protocolId: "FL-POLYMER-2026" });
-      const audPoly = await auditExecutionAgainstProtocol(envPoly, sPoly.runs);
-      check("9. Polymer 2^(4-1) Block=AB & Bench=Registry 6/6 parity", dPoly.current.rank === 6 && dPoly.current.dEfficiency === 100 && audPoly.statisticalImpact.reportedRank === 6 && audPoly.statisticalImpact.requiredRank === 6 && audPoly.modelStatus === "FULL_RANK", `${sPoly.plan.blockGenerator}, Bench=6/6 (100%), Registry=${audPoly.runComplianceStatus} | ${audPoly.modelEstimabilityStatus}`);
+        // 9. Polymer 2^(4-1) orthogonal Block=AB & Bench=Registry 6/6 agreement
+        const sPoly = new BenchStore();
+        sPoly.loadPreset("polymer_res4");
+        const dPoly = sPoly.diagnose();
+        const envPoly = await createPublicProtocolEnvelope(sPoly.plan, { protocolId: "FL-POLYMER-2026" });
+        const audPoly = await auditExecutionAgainstProtocol(envPoly, sPoly.runs);
+        check("9. Polymer 2^(4-1) Block=AB & Bench=Registry 6/6 parity", dPoly.current.rank === 6 && dPoly.current.dEfficiency === 100 && audPoly.statisticalImpact.reportedRank === 6 && audPoly.statisticalImpact.requiredRank === 6 && audPoly.modelStatus === "FULL_RANK", `${sPoly.plan.blockGenerator}, Bench=6/6 (100%), Registry=${audPoly.runComplianceStatus} | ${audPoly.modelEstimabilityStatus}`);
 
-      // 10. Inseparable pairs (A=B, C=Block) + planned-y count parity (7===7)
-      const pairs = [
-        { runId: "R1", block: 1, plannedBlock: 1, actualLevels: { A: -1, B: -1, C: -1 }, plannedLevels: { A: -1, B: -1, C: -1 }, status: "completed" },
-        { runId: "R2", block: 1, plannedBlock: 1, actualLevels: { A: 1, B: 1, C: -1 }, plannedLevels: { A: 1, B: 1, C: -1 }, status: "completed" },
-        { runId: "R3", block: 2, plannedBlock: 2, actualLevels: { A: -1, B: -1, C: 1 }, plannedLevels: { A: -1, B: -1, C: 1 }, status: "completed" },
-        { runId: "R4", block: 2, plannedBlock: 2, actualLevels: { A: 1, B: 1, C: 1 }, plannedLevels: { A: 1, B: 1, C: 1 }, status: "completed" },
-      ];
-      const sBase = new BenchStore();
-      const rels = diagnoseRunSheet(sBase.plan, pairs).current.linearDependencies.map((x) => x.relation);
-      sBase.markRunEvent({ runId: "R01", status: "planned" });
-      const sameMeasured = sBase.diagnose().measuredCount === 7 && sBase.analyze().completedCount === 7;
-      check("10. Inseparable pairs (A=B, Block=C) & planned-y count parity", rels.includes("A = B") && rels.includes("Block(2 vs 1) = C") && sameMeasured, `pairs=[${rels.join("; ")}], measured=7===7`);
+        // 10. Inseparable pairs (A=B, C=Block) + planned-y count parity (7===7)
+        const pairs = [
+          { runId: "R1", block: 1, plannedBlock: 1, actualLevels: { A: -1, B: -1, C: -1 }, plannedLevels: { A: -1, B: -1, C: -1 }, status: "completed" },
+          { runId: "R2", block: 1, plannedBlock: 1, actualLevels: { A: 1, B: 1, C: -1 }, plannedLevels: { A: 1, B: 1, C: -1 }, status: "completed" },
+          { runId: "R3", block: 2, plannedBlock: 2, actualLevels: { A: -1, B: -1, C: 1 }, plannedLevels: { A: -1, B: -1, C: 1 }, status: "completed" },
+          { runId: "R4", block: 2, plannedBlock: 2, actualLevels: { A: 1, B: 1, C: 1 }, plannedLevels: { A: 1, B: 1, C: 1 }, status: "completed" },
+        ];
+        const sBase = new BenchStore();
+        const rels = diagnoseRunSheet(sBase.plan, pairs).current.linearDependencies.map((x) => x.relation);
+        sBase.markRunEvent({ runId: "R01", status: "planned" });
+        const sameMeasured = sBase.diagnose().measuredCount === 7 && sBase.analyze().completedCount === 7;
+        check("10. Inseparable pairs (A=B, Block=C) & planned-y count parity", rels.includes("A = B") && rels.includes("Block(2 vs 1) = C") && sameMeasured, `pairs=[${rels.join("; ")}], measured=7===7`);
 
-      // 11. Replication cleared on protocol switch + fail-closed UNREGISTERED
-      const sRep = new BenchStore();
-      await sRep.prepareReplicationSheet("browser-rep", "reversal");
-      sRep.loadPreset("screening_73");
-      const sUnreg = new BenchStore();
-      sUnreg.createCustomDesign({ title: "Browser Custom Trial", factors: 4, fractionPower: 1, blocks: 1, seed: "browser-custom" });
-      const sumUnreg = sUnreg.buildAnonymousAuditSummary();
-      check("11. Replication cleared on switch & UNREGISTERED fail-closed", sRep.replicationSheet === null && !sumUnreg.isRegistered && sumUnreg.protocolId === "UNREGISTERED", `replicationSheet=${sRep.replicationSheet}, customId=${sumUnreg.protocolId}`);
+        // 11. Replication cleared on protocol switch + fail-closed UNREGISTERED
+        const sRep = new BenchStore();
+        await sRep.prepareReplicationSheet("browser-rep", "reversal");
+        sRep.loadPreset("screening_73");
+        const sUnreg = new BenchStore();
+        sUnreg.createCustomDesign({ title: "Browser Custom Trial", factors: 4, fractionPower: 1, blocks: 1, seed: "browser-custom" });
+        const sumUnreg = sUnreg.buildAnonymousAuditSummary();
+        check("11. Replication cleared on switch & UNREGISTERED fail-closed", sRep.replicationSheet === null && !sumUnreg.isRegistered && sumUnreg.protocolId === "UNREGISTERED", `replicationSheet=${sRep.replicationSheet}, customId=${sumUnreg.protocolId}`);
 
-      // 12. Web Crypto SHA-256 1-byte tamper detection
-      const intact = await verifyProtocolIntegrity(envPoly);
-      const tampered = await verifyProtocolIntegrity({ ...envPoly, title: envPoly.title + "!" });
-      check("12. Web Crypto SHA-256 1-byte tamper detection", intact.valid && !tampered.valid, `intact=${intact.valid}, tampered=${tampered.valid}`);
+        // 12. Web Crypto SHA-256 1-byte tamper detection
+        const intact = await verifyProtocolIntegrity(envPoly);
+        const tampered = await verifyProtocolIntegrity({ ...envPoly, title: envPoly.title + "!" });
+        check("12. Web Crypto SHA-256 1-byte tamper detection", intact.valid && !tampered.valid, `intact=${intact.valid}, tampered=${tampered.valid}`);
 
-      const passCount = lines.filter((l) => l.startsWith("[PASS]")).length;
-      out.textContent = `Live Browser Re-Verification (${passCount}/${lines.length} PASS — executed locally from ../js/core/index.mjs):\n\n` + lines.join("\n");
+        const passCount = lines.filter((l) => l.startsWith("[PASS]")).length;
+        out.textContent = `Live Browser Re-Verification (${passCount}/${lines.length} PASS — executed locally from ../js/core/index.mjs):\n\n` + lines.join("\n");
+      } catch (error) {
+        out.textContent = "Checks did not finish: " + String(error?.message ?? error) + "\n\n" + lines.join("\n");
+      } finally {
+        runButton.disabled = false;
+      }
     });
   </script>
 </body>

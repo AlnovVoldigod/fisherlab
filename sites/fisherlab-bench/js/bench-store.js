@@ -15,6 +15,13 @@ import {
 } from "./core/index.mjs";
 import { PRESET_CATALOG, buildPresetInstance, presetIds } from "./bench-presets.js";
 
+function parseMeasurement(value) {
+  if (value === null || (typeof value === "string" && value.trim() === "")) return null;
+  if (typeof value !== "number" && typeof value !== "string") return NaN;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
 export class BenchStore {
   constructor() {
     this.benchVersion = 1;
@@ -25,6 +32,7 @@ export class BenchStore {
     this.lastRepairProposal = null;
     this.replicationSheet = null;
     this.replicationComparison = null;
+    this.replicationRequest = 0;
     this.loadPreset("coffee_blocked", { resetVersion: true });
   }
 
@@ -86,6 +94,8 @@ export class BenchStore {
     this.lastRepairProposal = null;
     this.replicationSheet = null;
     this.replicationComparison = null;
+    this.replicationRequest += 1;
+    this.repairAvailability = null;
     this.benchVersion += 1;
 
     return {
@@ -105,10 +115,16 @@ export class BenchStore {
   }
 
   async prepareReplicationSheet(seed = "independent-lab-b", mode = "blank") {
+    const protocolKey = this.currentProtocolKey();
+    const request = (this.replicationRequest ?? 0) + 1;
+    this.replicationRequest = request;
     const sheet = await this.exportReplicationSheet(seed);
-    const origAnalysis = this.analyze();
+    if (request !== this.replicationRequest || protocolKey !== this.currentProtocolKey()) {
+      return { ok: false, reason: "The active protocol or replication request changed while preparing the sheet." };
+    }
+    const origAnalysis = this.analyze({ include2FI: false });
     const baseIntercept = origAnalysis.ok ? origAnalysis.intercept : 20;
-    const origMap = new Map((origAnalysis.ok ? origAnalysis.anova : []).map((r) => [r.term, r.effect]));
+    const origMap = new Map((origAnalysis.ok ? origAnalysis.anova : []).map((r) => [r.term, r.effectEstimate ?? r.effect]));
 
     // Optional deterministic Lab B synthetic measurements so judges can test consistent vs failed replication in 1 click
     const runs = sheet.runs.map((r, idx) => {
@@ -132,7 +148,8 @@ export class BenchStore {
     this.replicationSheet = {
       ...sheet,
       runs,
-      protocolKey: this.currentProtocolKey(),
+      protocolKey,
+      mode,
       sourceBenchVersion: this.benchVersion,
       sourcePresetId: this.presetId,
       sourceTitle: this.label,
@@ -146,11 +163,15 @@ export class BenchStore {
   }
 
   updateReplicationOutcome(runId, yVal) {
-    if (!this.replicationSheet) return { ok: false, reason: "No replication sheet generated yet." };
+    const value = parseMeasurement(yVal);
+    if (Number.isNaN(value)) return { ok: false, reason: "Lab B measurement must be a finite number or blank." };
+    if (!this.replicationSheet || this.replicationSheet.protocolKey !== this.currentProtocolKey()) {
+      return { ok: false, reason: "No replication sheet generated for this protocol yet." };
+    }
     const r = this.replicationSheet.runs.find((x) => x.runId === runId);
     if (!r) return { ok: false, reason: `Run ${runId} not found in replication sheet.` };
-    r.y = yVal === null || yVal === "" ? null : Number(yVal);
-    r.status = r.y !== null && Number.isFinite(r.y) ? "completed" : "planned";
+    r.y = value;
+    r.status = value !== null ? "completed" : "planned";
     this.recomputeReplicationComparison();
     return { ok: true, comparison: this.replicationComparison };
   }
@@ -166,13 +187,22 @@ export class BenchStore {
       includeBlock: "auto",
       include2FI: false,
     });
+    const originalBenchVersion = this.benchVersion;
     if (!orig.ok || !rep.ok) {
-      this.replicationComparison = { ok: false, reason: "Complete at least 3 runs in both Original and Replication sheets to compare effects." };
+      this.replicationComparison = {
+        ok: false,
+        originalBenchVersion,
+        reason: [!orig.ok && ("Original: " + orig.reason), !rep.ok && ("Lab B: " + rep.reason)]
+          .filter(Boolean).join(" "),
+      };
       return this.replicationComparison;
     }
-    const origMain = orig.anova.filter((r) => r.kind === "main");
-    const repMain = rep.anova.filter((r) => r.kind === "main");
-    this.replicationComparison = compareReplicationEffects(origMain, repMain);
+    const mainEffects = (fit) => fit.anova.filter((r) => r.kind === "main")
+      .map((r) => ({ term: r.term, effect: r.effectEstimate ?? r.effect }));
+    this.replicationComparison = {
+      ...compareReplicationEffects(mainEffects(orig), mainEffects(rep)),
+      originalBenchVersion,
+    };
     return this.replicationComparison;
   }
 
@@ -194,6 +224,7 @@ export class BenchStore {
       lockedEnvelope: this.lockedEnvelope ? structuredClone(this.lockedEnvelope) : null,
       lastSealReceipt: this.lastSealReceipt ? structuredClone(this.lastSealReceipt) : null,
       viewMode: this.viewMode,
+      repairAvailability: this.repairAvailability?.slice() ?? null,
     };
   }
 
@@ -230,6 +261,8 @@ export class BenchStore {
     this.lastSealReceipt = null;
     this.replicationSheet = null;
     this.replicationComparison = null;
+    this.replicationRequest += 1;
+    this.repairAvailability = null;
     return {
       ok: true,
       presetId: this.presetId,
@@ -290,7 +323,8 @@ export class BenchStore {
       }
     }
 
-    if (args.y !== undefined && args.y !== null && !Number.isFinite(Number(args.y))) {
+    const parsedY = args.y === undefined ? undefined : parseMeasurement(args.y);
+    if (Number.isNaN(parsedY)) {
       return {
         ok: false,
         field: "y",
@@ -298,7 +332,6 @@ export class BenchStore {
       };
     }
 
-    this._pushUndo();
     const run = {
       ...this.runs[idx],
       plannedLevels: { ...this.runs[idx].plannedLevels },
@@ -307,7 +340,12 @@ export class BenchStore {
 
     if (args.status !== undefined) run.status = args.status;
     if (args.block !== undefined) run.block = Number(args.block);
-    if (args.y !== undefined) run.y = args.y === null ? null : Number(args.y);
+    if (parsedY !== undefined) run.y = parsedY;
+    if (run.status === "completed" && !Number.isFinite(parseMeasurement(run.y))) {
+      run.y = null;
+      run.status = "planned";
+    }
+    if (args.status === undefined && run.status === "planned" && Number.isFinite(parsedY)) run.status = "completed";
     if (args.note !== undefined) run.note = String(args.note).slice(0, 120);
     if (args.offTargetFactor && args.offTargetValue !== undefined) {
       const code = String(args.offTargetFactor).trim().toUpperCase();
@@ -322,9 +360,11 @@ export class BenchStore {
       run.actualLevels[code] = val;
     }
 
+    this._pushUndo();
     this.runs[idx] = run;
     this.benchVersion += 1;
-    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    this.recomputeReplicationComparison();
+    this.lastRepairProposal = this.computeRepairProposal();
     return {
       ok: true,
       updatedRun: run,
@@ -332,6 +372,25 @@ export class BenchStore {
       diagnosis: this.lastRepairProposal.diagnosis,
       recommendedRepairId: this.lastRepairProposal.recommendedId,
     };
+  }
+
+  plannedBlockLossTargets(block) {
+    const plannedIds = new Set(this.plan.runs.filter((run) => run.plannedBlock === block).map((run) => run.runId));
+    return this.runs.filter((run) => plannedIds.has(run.runId) && !["spoiled", "dropped"].includes(run.status));
+  }
+
+  simulatePlannedBlockLoss(block) {
+    const targets = this.plannedBlockLossTargets(block);
+    if (targets.length === 0) return { ok: false, reason: "No active planned runs in that block." };
+    const ids = new Set(targets.map((run) => run.runId));
+    this._pushUndo();
+    this.runs = this.runs.map((run) => ids.has(run.runId)
+      ? { ...run, status: "spoiled", note: "Entire planned block lost" }
+      : run);
+    this.benchVersion += 1;
+    this.recomputeReplicationComparison();
+    this.lastRepairProposal = this.computeRepairProposal();
+    return { ok: true, spoiledRunIds: Array.from(ids), diagnosis: this.lastRepairProposal.diagnosis };
   }
 
   simulateCrisis() {
@@ -345,7 +404,8 @@ export class BenchStore {
       this.runs[1] = { ...this.runs[1], status: "spoiled", note: "Mid-run fault" };
     }
     this.benchVersion += 1;
-    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    this.recomputeReplicationComparison();
+    this.lastRepairProposal = this.computeRepairProposal();
     return {
       ok: true,
       benchVersion: this.benchVersion,
@@ -354,10 +414,21 @@ export class BenchStore {
     };
   }
 
-  proposeRepairs(options = {}) {
-    const proposal = proposeRepairStrategies(this.plan, this.runs, {
+  computeRepairProposal(options = {}) {
+    return proposeRepairStrategies(this.plan, this.runs, {
       repairBlock: options.repairBlock,
+      availableBlocks: options.availableBlocks ?? this.repairAvailability ?? undefined,
     });
+  }
+
+  setRepairBlockAvailability(blocks) {
+    this.repairAvailability = blocks === null ? null : [...new Set(blocks)];
+    this.lastRepairProposal = this.computeRepairProposal();
+    return this.lastRepairProposal;
+  }
+
+  proposeRepairs(options = {}) {
+    const proposal = this.computeRepairProposal(options);
     this.lastRepairProposal = proposal;
     return {
       ok: true,
@@ -367,7 +438,7 @@ export class BenchStore {
   }
 
   applyRepair(args = {}) {
-    const proposal = this.lastRepairProposal ?? proposeRepairStrategies(this.plan, this.runs);
+    const proposal = this.lastRepairProposal ?? this.computeRepairProposal();
     if (!proposal.recommendedId) {
       return { ok: false, field: "strategyId", reason: "No available repair restores full rank. The run sheet was not changed." };
     }
@@ -386,9 +457,10 @@ export class BenchStore {
     this._pushUndo();
     this.runs = applyRepairStrategy(this.runs, strategy);
     this.benchVersion += 1;
+    this.recomputeReplicationComparison();
     this.viewMode = "run_sheet";
     const postDiagnosis = this.diagnose();
-    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    this.lastRepairProposal = this.computeRepairProposal();
     return {
       ok: true,
       appliedStrategyId: strategy.id,
@@ -416,9 +488,10 @@ export class BenchStore {
     this.lockedEnvelope = prev.lockedEnvelope;
     this.lastSealReceipt = prev.lastSealReceipt;
     this.viewMode = prev.viewMode;
+    this.repairAvailability = prev.repairAvailability;
     this.benchVersion += 1;
     // Recompute ALL derived diagnostics & repair proposals strictly from the restored runs matrix
-    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    this.lastRepairProposal = this.computeRepairProposal();
     if (this.replicationSheet) {
       if (this.replicationSheet.protocolKey !== this.currentProtocolKey()) {
         this.replicationSheet = null;
@@ -446,7 +519,7 @@ export class BenchStore {
     }
     this.viewMode = mode;
     if (mode === "repair_comparison") {
-      this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+      this.lastRepairProposal = this.computeRepairProposal();
     }
     return {
       ok: true,
@@ -563,6 +636,7 @@ export class BenchStore {
     const verified = await verifyProtocolIntegrity(envelope);
     this.lockedEnvelope = envelope;
     this.benchVersion += 1;
+    this.recomputeReplicationComparison();
     const receipt = {
       ok: true,
       protocolId: envelope.protocolId,

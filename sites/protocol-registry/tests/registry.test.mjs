@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RegistryStore } from "../js/registry-store.js";
+import { RegistryPage } from "../js/registry-page.js";
 import { registerActions as registerBridge } from "../bridge/bridge-actions.js";
 
 test("Protocol Registry seeds 4 verified SHA-256 protocols including doe-paper 2^(7-3) and polymer 2^(4-1)", async () => {
@@ -122,4 +123,54 @@ test("Bridge exposes 4 read-only public actions with callerOrigins ['*']", async
   const auditDef = registered.find((d) => d.name === "audit_execution");
   const res = await auditDef.execute({ protocolId: "FL-COFFEE-2026", droppedRunIds: ["R03"] });
   assert.equal(res.verdict, "MISSING_RUNS_DETECTED");
+});
+
+
+test("Registry assistant audits cannot replace the selected simulator or its replication CSV", async () => {
+  const page = new RegistryPage();
+  await page.store.ensureReady();
+  const rendered = [];
+  page.renderAuditOutput = (...args) => rendered.push(args);
+  page.lastReplicationSheet = page.store.buildReplicationSheet("FL-COFFEE-2026", "local-rep");
+  page.droppedIds.add("R03");
+  const report = await page.auditExecution({ protocolId: "FL-SCREEN-73" });
+  assert.equal(report.protocolId, "FL-SCREEN-73");
+  assert.equal(page.selectedProtocolId, "FL-COFFEE-2026");
+  assert.equal(page.lastReplicationSheet.protocolId, "FL-COFFEE-2026");
+  assert.deepEqual([...page.droppedIds], ["R03"]);
+  assert.equal(rendered[0][1], "#assistant-audit-output");
+  assert.equal(rendered[0][2], "FL-SCREEN-73");
+});
+
+test("Registry Block 2 simulation never invents a block or clears a separate audit", async () => {
+  const page = new RegistryPage();
+  await page.store.ensureReady();
+  page.selectedProtocolId = "FL-LLM-EVAL-2026";
+  page.droppedIds.add("R01");
+  assert.equal(page.isPlannedBlockAvailable(2), false);
+  assert.equal(page.simulatePlannedBlockLoss(2), false);
+  assert.deepEqual([...page.droppedIds], ["R01"]);
+  page.selectedProtocolId = "FL-POLYMER-2026";
+  assert.equal(page.simulatePlannedBlockLoss(2), true);
+  assert.deepEqual([...page.droppedIds], ["R05","R06","R07","R08"]);
+  const report = await page.runSelectedAudit();
+  assert.equal(report.statisticalImpact.reportedRank, 3);
+  assert.equal(report.statisticalImpact.requiredRank, 6);
+});
+
+test("Registry simulator discards late visual results from a different protocol", async () => {
+  const page = new RegistryPage();
+  await page.store.ensureReady();
+  const pending = new Map();
+  const output = [];
+  page.store.auditExecution = ({protocolId}) => new Promise((resolve) => pending.set(protocolId, resolve));
+  page.renderAuditOutput = (report) => output.push(report.protocolId);
+  const first = page.runSelectedAudit();
+  page.selectedProtocolId = "FL-POLYMER-2026";
+  const second = page.runSelectedAudit();
+  pending.get("FL-POLYMER-2026")({protocolId: "FL-POLYMER-2026"});
+  await second;
+  pending.get("FL-COFFEE-2026")({protocolId: "FL-COFFEE-2026"});
+  await first;
+  assert.deepEqual(output, ["FL-POLYMER-2026"]);
 });

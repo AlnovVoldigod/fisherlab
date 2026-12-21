@@ -235,6 +235,10 @@ code { font-family: var(--mono); font-size: 0.9em; background: #eef2f6; padding:
 .forest-wrap { border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: #fbfbfa; min-height: 120px; }
 .rep-verdict { margin: 4px 0 0; font: 700 13px var(--mono); padding: 8px 12px; border-radius: 8px; }
 .rep-verdict.ok { background: var(--emerald-bg); color: var(--emerald); border: 1px solid #a7f3d0; }
+.rep-verdict.neutral { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+.repair-scope { margin: 8px 0 12px; }
+.repair-scope summary { cursor: pointer; }
+#repair-block-options { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0 10px; }
 .rep-verdict.bad { background: var(--crimson-bg); color: var(--crimson); border: 1px solid #fecaca; }
 
 .bridge-cta-row { margin-top: 10px; }

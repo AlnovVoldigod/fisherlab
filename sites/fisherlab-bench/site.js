@@ -2,7 +2,7 @@
 import { App } from "./js/bench-page.js";
 
 export class AssistantMount {
-  static GREETING = "I can diagnose spoiled runs or block splits, compute minimum D-optimal rescue runs, switch to the side-by-side repair comparison table, run exact blocked ANOVA and outlier forensics, seal SHA-256 preregistrations, and call FisherLab Protocol Registry or Out of How Many? after your approval.";
+  static GREETING = "I can diagnose spoiled runs or block splits, compare bounded composite rescue with exact reruns, switch to the side-by-side repair comparison table, run exact blocked ANOVA and outlier forensics, seal SHA-256 preregistrations, and call FisherLab Protocol Registry or Out of How Many? after your approval.";
 
   static DIALOGS = {
     seal_preregistration: {

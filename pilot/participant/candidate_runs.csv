@@ -1,0 +1,12 @@
+option,row_in_option,execution_block,A,B,C,D,status
+A,1,2,-1,-1,-1,-1,proposed
+A,2,2,1,1,1,1,proposed
+A,3,2,1,1,-1,-1,proposed
+B,1,2,1,1,-1,-1,proposed
+B,2,2,-1,-1,1,1,proposed
+B,3,2,1,1,1,1,proposed
+B,4,2,-1,-1,-1,-1,proposed
+C,1,2,-1,1,-1,-1,proposed
+C,2,2,1,-1,1,1,proposed
+C,3,2,-1,1,1,1,proposed
+C,4,2,1,-1,-1,-1,proposed

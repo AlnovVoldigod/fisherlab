@@ -39,13 +39,25 @@ try {
   copyDir("sites/protocol-registry/js");
   copyDir("sites/protocol-registry/tests");
   copyOne("sites/protocol-registry/bridge/bridge-actions.js");
-  // Harness, license, docs, and matching official checker log
+  // Harness, license, public docs, and scoped checker summary (never raw runner logs).
   copyOne("scripts/eval_benchmarks.mjs");
+  copyOne("scripts/prepare_judge_pilot.mjs");
+  for (const example of [
+    "pilot/participant/polymer_planned_vs_reported.csv",
+    "pilot/participant/candidate_runs.csv",
+    "pilot/participant/intact_control.csv",
+    "pilot/scorecard_template.csv",
+    "pilot/FACILITATOR_KEY.md",
+  ]) {
+    if (!existsSync(resolve(root, example))) throw new Error("Missing pilot example: " + example);
+    copyOne(example);
+  }
   copyOne("LICENSE");
   copyOne("README.md");
   copyOne("EVALUATION.md");
   copyOne("PILOT_PROTOCOL.md");
-  copyOne("CHECKER_LOG.txt");
+  copyOne("JUDGE_HANDOFF.md");
+  copyOne("CHECKER_EVIDENCE.md");
 
   if (existsSync(outZip)) rmSync(outZip, { force: true });
   mkdirSync(dirname(outZip), { recursive: true });
@@ -71,6 +83,7 @@ try {
   ], { cwd: verify, stdio: "inherit" });
 
   execFileSync(process.execPath, ["scripts/eval_benchmarks.mjs"], { cwd: verify, stdio: "inherit" });
+  execFileSync(process.execPath, ["scripts/prepare_judge_pilot.mjs", "--check"], { cwd: verify, stdio: "inherit" });
   console.log(`\nOK: Verified self-contained repro ZIP at ${outZip}`);
 } finally {
   rmSync(stage, { recursive: true, force: true });

@@ -86,6 +86,9 @@ body {
 .hint { font-size: 12px; color: var(--muted); }
 .divider { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
 
+.csv-download { display: inline-flex; margin: 8px 0; text-decoration: none; }
+.warn-btn:disabled { opacity: .57; cursor: not-allowed; }
+
 .proto-list { display: flex; flex-direction: column; gap: 10px; }
 .proto-card {
   text-align: left; width: 100%; cursor: pointer;
@@ -224,11 +227,17 @@ body > dialog button { margin-right: 8px; }
 .assistant-review .assistant-decline { background: transparent; color: inherit; border: 1px solid currentColor; }
 
 @media (max-width: 900px) {
-  .two-col { grid-template-columns: 1fr; }
+  .two-col { grid-template-columns: minmax(0, 1fr); }
   .stat-strip { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 760px) {
-  .assistant-panels { grid-template-columns: 1fr; }
+  .assistant-panels { grid-template-columns: minmax(0, 1fr); }
   .assistant-review dl { grid-template-columns: 1fr; gap: 0; }
   .assistant-review dd { margin-bottom: 8px; }
+}
+
+@media (max-width: 480px) {
+  .field-row, .field-row.three { grid-template-columns: minmax(0, 1fr); }
+  .compact-form input, .compact-form select, .rep-controls input { width: 100%; min-width: 0; }
+  .rep-controls { flex-wrap: wrap; min-width: 0; }
 }

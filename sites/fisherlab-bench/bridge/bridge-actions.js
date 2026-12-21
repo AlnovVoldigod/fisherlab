@@ -38,7 +38,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "propose_repairs",
-    description: "Compute deterministic D-optimal rescue runs for a standard preset or factorial design when one or more runs are spoiled. Runs statelessly on public coded matrices; changes nothing.",
+    description: "Compare deterministic bounded rescue options for a standard preset or factorial design when one or more runs are spoiled. Runs statelessly on public coded matrices; changes nothing.",
     effect: "read",
     availability: "bridge",
     callerOrigins: EVERY_SITE,

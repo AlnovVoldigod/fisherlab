@@ -3,7 +3,7 @@
 
 import { RegistryStore } from "./registry-store.js";
 
-class RegistryPage {
+export class RegistryPage {
   constructor() {
     this.store = new RegistryStore();
     this.selectedProtocolId = "FL-COFFEE-2026";
@@ -11,6 +11,7 @@ class RegistryPage {
     this.shiftedBlocks = new Map();
     this.tamperByte = false;
     this.lastReplicationSheet = null;
+    this.simulatorAuditSequence = 0;
   }
 
   async init() {
@@ -48,12 +49,10 @@ class RegistryPage {
     return this.store.getProtocol(protocolId);
   }
 
-  async auditExecution(args) {
+  async auditExecution(args = {}) {
+    // An assistant's read-only audit is not the visitor's interactive simulation.
     const result = await this.store.auditExecution(args);
-    if (result.ok && args.protocolId) {
-      this.selectedProtocolId = String(args.protocolId).trim();
-    }
-    this.renderAuditOutput(result);
+    this.renderAuditOutput(result, "#assistant-audit-output", result.protocolId ?? args.protocolId);
     return result;
   }
 
@@ -98,6 +97,21 @@ class RegistryPage {
     }
   }
 
+  isPlannedBlockAvailable(block) {
+    const p = this.store.getProtocol(this.selectedProtocolId);
+    return p.ok && p.protocol.plannedRuns.some((run) => run.plannedBlock === block);
+  }
+
+  simulatePlannedBlockLoss(block) {
+    const p = this.store.getProtocol(this.selectedProtocolId);
+    const runs = p.ok ? p.protocol.plannedRuns.filter((run) => run.plannedBlock === block) : [];
+    if (!runs.length) return false;
+    this.droppedIds = new Set(runs.map((run) => run.runId));
+    this.shiftedBlocks.clear();
+    this.tamperByte = false;
+    return true;
+  }
+
   bindEvents() {
     if (typeof document === "undefined") return;
 
@@ -128,15 +142,7 @@ class RegistryPage {
     });
 
     document.querySelector("#btn-drop-block2")?.addEventListener("click", async () => {
-      this.droppedIds.clear();
-      this.shiftedBlocks.clear();
-      this.tamperByte = false;
-      const proto = this.store.getProtocol(this.selectedProtocolId);
-      if (proto.ok) {
-        const block2Runs = proto.protocol.plannedRuns.filter((r) => Number(r.plannedBlock) === 2);
-        const toDrop = block2Runs.length ? block2Runs : proto.protocol.plannedRuns.slice(Math.floor(proto.protocol.plannedRuns.length / 2));
-        for (const r of toDrop) this.droppedIds.add(r.runId);
-      }
+      if (!this.simulatePlannedBlockLoss(2)) return;
       this.renderRunChecklist();
       await this.runSelectedAudit();
     });
@@ -207,13 +213,23 @@ class RegistryPage {
       runId,
       actualBlock,
     }));
-    const report = await this.store.auditExecution({
-      protocolId: this.selectedProtocolId,
-      droppedRunIds: Array.from(this.droppedIds),
-      shiftedRuns,
-      reportedSha256,
-    });
-    this.renderAuditOutput(report);
+    const seq = ++this.simulatorAuditSequence;
+    const target = typeof document === "undefined" ? null : document.querySelector("#audit-verdict-box");
+    target?.setAttribute("aria-busy", "true");
+    try {
+      const report = await this.store.auditExecution({
+        protocolId: proto.protocolId,
+        droppedRunIds: Array.from(this.droppedIds),
+        shiftedRuns,
+        reportedSha256,
+      });
+      if (seq === this.simulatorAuditSequence && this.selectedProtocolId === proto.protocolId) {
+        this.renderAuditOutput(report);
+      }
+      return report;
+    } finally {
+      if (seq === this.simulatorAuditSequence) target?.setAttribute("aria-busy", "false");
+    }
   }
 
   render() {
@@ -235,6 +251,7 @@ class RegistryPage {
       card.type = "button";
       card.className = `proto-card${p.protocolId === this.selectedProtocolId ? " active" : ""}`;
       card.dataset.protocolId = p.protocolId;
+      card.setAttribute("aria-pressed", String(p.protocolId === this.selectedProtocolId));
 
       const top = document.createElement("div");
       top.className = "proto-top";
@@ -262,6 +279,7 @@ class RegistryPage {
         this.tamperByte = false;
         this.clearReplicationPreview(p.protocolId);
         this.renderProtocolList();
+        host.querySelector(".proto-card.active")?.focus({ preventScroll: true });
         this.renderRunChecklist();
         await this.runSelectedAudit();
       });
@@ -276,6 +294,11 @@ class RegistryPage {
     const protoRes = this.store.getProtocol(this.selectedProtocolId);
     if (!protoRes.ok) return;
     const p = protoRes.protocol;
+    const block2Button = document.querySelector("#btn-drop-block2");
+    const block2Hint = document.querySelector("#registry-block2-hint");
+    const hasBlock2 = this.isPlannedBlockAvailable(2);
+    if (block2Button) block2Button.disabled = !hasBlock2;
+    if (block2Hint) block2Hint.hidden = hasBlock2;
 
     header.replaceChildren();
     const metaTitle = document.createElement("strong");
@@ -336,10 +359,21 @@ class RegistryPage {
     }
   }
 
-  renderAuditOutput(report) {
-    const box = document.querySelector("#audit-verdict-box");
+  renderAuditOutput(report, destination = "#audit-verdict-box", requestedProtocolId = report?.protocolId) {
+    if (typeof document === "undefined") return;
+    const box = document.querySelector(destination);
     if (!box || !report) return;
     box.replaceChildren();
+    box.hidden = false;
+
+    if (destination === "#assistant-audit-output") {
+      const heading = document.createElement("h3");
+      heading.textContent = "Assistant audit: " + (requestedProtocolId ?? "Unknown protocol");
+      const separate = document.createElement("p");
+      separate.className = "meta-sub";
+      separate.textContent = "This separate result does not change the simulation or its replication CSV above.";
+      box.append(heading, separate);
+    }
 
     const pillRow = document.createElement("div");
     pillRow.className = "verdict-row";
@@ -362,7 +396,7 @@ class RegistryPage {
 
     const summary = document.createElement("p");
     summary.className = "verdict-summary";
-    summary.textContent = report.summary;
+    summary.textContent = report.summary ?? report.reason ?? "No audit details available.";
 
     box.append(pillRow, summary);
 
@@ -428,8 +462,14 @@ class RegistryPage {
     for (const r of sheet.runs) {
       lines.push([r.blindCode, r.runId, r.plannedBlock, ...sheet.factorCodes.map((c) => r.plannedLevels[c])].join(","));
     }
-    pre.textContent = lines.join("\n");
-    out.append(intro, pre);
+    const csv = lines.join("\n") + "\n";
+    pre.textContent = csv;
+    const download = document.createElement("a");
+    download.className = "secondary-btn csv-download";
+    download.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
+    download.download = sheet.protocolId + "-blinded-replication.csv";
+    download.textContent = "Download CSV for " + sheet.protocolId;
+    out.append(intro, download, pre);
   }
 
   renderLockReceipt(receipt) {

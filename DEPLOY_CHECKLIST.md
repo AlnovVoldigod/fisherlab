@@ -1,44 +1,8 @@
-# Deployment & Submission Playbook — FisherLab (GitHub: AlnovVoldigod)
+# Playbook rilis FisherLab (Cloudflare Pages)
 
-Ikuti langkah berurutan ini setelah seluruh tes lokal & Stage 1 Chrome lulus:
-
-## Status Provisioning Cloudflare (Sudah Aktif)
-- **Origin A (Pages Project):** `fisherlab-bench` → `https://fisherlab-bench.pages.dev/`
-- **Origin B (Pages Project):** `fisherlab-registry` → `https://fisherlab-registry.pages.dev/`
-- **Publisher-Funded AI Router (Worker LIVE):** `https://fisherlab-router.fisherlab-alnov.workers.dev/v1` (Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, 200 OK terverifikasi)
-- **Origin Config:** Sudah terkunci via `scripts/configure_origins.mjs` dengan `--publisher-router` dan 0 URL `localhost`.
-
-## 1. Deploy Kedua Situs Statis ke Cloudflare Pages (Direct Upload)
-```powershell
-cd "C:\Users\NOVAL SAPUTRA\.gemini\antigravity\scratch\fisherlab"
-npx wrangler login
-npx wrangler pages deploy sites/fisherlab-bench --project-name=fisherlab-bench --branch=main
-npx wrangler pages deploy sites/protocol-registry --project-name=fisherlab-registry --branch=main
-```
-
-## 2. Push ke GitHub (`https://github.com/AlnovVoldigod/fisherlab`)
-```powershell
-git remote add origin https://github.com/AlnovVoldigod/fisherlab.git
-git push -u origin main
-```
-
-## 3. Audit Final Stage 1 Live HTTPS (Termasuk `P2 page.model` Tanpa Key!)
-```powershell
-node --dns-result-order=ipv4first ..\agentic-web-ref\conformance\check_site.mjs https://fisherlab-bench.pages.dev/
-node --dns-result-order=ipv4first ..\agentic-web-ref\conformance\check_site.mjs https://fisherlab-registry.pages.dev/
-node --dns-result-order=ipv4first ..\agentic-web-ref\skills\agentify-website\scripts\check_partner.mjs https://fisherlab-registry.pages.dev/protocol_registry --origin https://fisherlab-bench.pages.dev
-```
-Pastikan keduanya berakhir dengan **`Result: PASS`** (termasuk `P2 page.model` via publisher-funded router dan `P4 page.asks`!).
-
-## 4. (Opsional tapi Direkomendasikan) Tes BYOK Mozilla Otari (`https://otari.ai/dashboard`)
-Daftar akun gratis `otari.ai`, coba `Connect with Otari` pada `https://fisherlab-bench.pages.dev/`, lalu catat email + 1–2 kalimat feedback untuk form Devpost.
-
-## 6. Buka PR ke Direktori Resmi Lebih Awal (Target 5–7 Jan 2027)
-Fork `cognizant-ai-labs/agentic-web` dan tambahkan 2 baris (`FisherLab Bench` dan `FisherLab Protocol Registry`) ke `docs/agentic_websites.md`, serta daftarkan di `https://nandaindex.org/`.
-
-## 7. Rekam Video Demo YouTube (< 1 Menit 55 Detik, Suara Asli Bahasa Inggris)
-Struktur skrip paling kuat (tanpa musik berhak cipta, tampilkan bilah URL browser asli):
-- **0:00–0:20 (Hook + Masalah):** Tunjukkan benchmark `doe-paper` `2^(7-3)` Res IV (relasi 8 kata eksak di browser) & Glitch Run #11 (`t = 28.86`, `Cook's D = 0.99`) tanpa halusinasi LLM.
-- **0:20–0:55 (Momen "Aha!" #1 — Partial Run Repair):** Di preset *Coffee 2^3 Blocked*, klik **Simulate Crisis: Spoil R03 + Shift R07**. Heatmap SVG langsung menyala merah/kuning dan D-efficiency anjlok → klik **Switch to Repair Comparison Table** → bandingkan *Exact Re-run* vs *Minimum D-Optimal Rescue* → klik **Apply Rescue Runs** → heatmap langsung kembali hijau/bersih tanpa mengulang 8 run dari awal!
-- **0:55–1:30 (Momen "Aha!" #2 — Cross-Origin Audit + Privasi `sly_data`):** Tunjukkan *Privacy Vault* (label rahasia "Aceh Gayo" tetap di browser). Kirim prompt audit ke **Protocol Registry (Origin B)** → **Consent Card** muncul (<140 karakter, tanpa label rahasia) → klik **Allow** → Origin B mendeteksi `MISSING_RUNS_DETECTED` pada `R03` + deviasi blok `R07`!
-- **1:30–1:50 (Irreversible Seal + Paket Komunitas):** Tunjukkan dialog konfirmasi DOM untuk *SHA-256 Preregistration Seal* + paket zero-dependency `doe-repair-core` yang bisa diinstal komunitas.
+1. Dari checkout Windows, atur NODE_OPTIONS=--dns-result-order=ipv4first untuk Node/Wrangler. Untuk curl gunakan curl.exe -4 --ssl-no-revoke. Jangan mengubah sites/*/runtime/.
+2. Setelah perubahan core, jalankan node scripts/sync_core.mjs lalu node scripts/package_repro.mjs. Jalankan unit test dan benchmark terpisah seperti di EVALUATION.md. Cek paket pilot dan aplikasi di browser.
+3. Sebelum menyentuh produksi, cocokkan akun dan proyek: fisherlab-registry dan fisherlab-bench, branch main. Simpan ID deployment produksi masing-masing dan buktikan URL immutable serta konten live sesuai. Jangan deploy bila target atau rollback belum terverifikasi.
+4. Deploy sites/protocol-registry ke fisherlab-registry terlebih dulu. Verifikasi produksi dan URL immutable memakai aset yang cocok dengan commit sebelum mulai Bench. Setelah itu deploy sites/fisherlab-bench ke fisherlab-bench dan verifikasi dengan cara yang sama. Jalankan berurutan, bukan paralel.
+5. Jalankan ulang checker resmi pada kedua URL HTTPS produksi yang sudah cocok versi. Pakai browser yang bisa menjalankan checker tanpa modifikasi (Ubuntu WSL2 berhasil pada r2771829). Simpan log mentah lokal dengan kode keluar, waktu dan release ID. PASS, FAIL, WARN, dan SKIPPED dilaporkan apa adanya. Tes file atau browser benchmark bukan pengganti Stage 1. Jangan menyalin log mentah rilis baru ke paket publik; gunakan CHECKER_EVIDENCE.md untuk ringkasan yang diberi versi setelah diverifikasi.
+6. Ikuti DEMO_VIDEO_SCRIPT.md untuk rekaman browser asli <2 menit dengan suara sendiri dan screenshot asli. Laporkan pilot hanya setelah benar-benar dijalankan, bukan dari data sintetis. Git push, pendaftaran direktori, upload YouTube, dan submission Devpost adalah langkah terpisah.

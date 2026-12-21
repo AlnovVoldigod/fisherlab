@@ -1,6 +1,5 @@
-// Mid-experiment failure diagnosis & minimum partial run repair optimizer.
-// Answers: "Run #7 spoiled and Runs 5-8 shifted to Day 2 — which effects just became
-// confounded, and what are the minimum 1-2 rescue runs without redoing the whole design?"
+// Mid-experiment failure diagnosis and bounded partial run repair.
+// Compare what remains estimable and which tested treatments and blocks can restore rank.
 
 import { computeDesignQuality, roundNum } from "./linalg.mjs";
 import { buildModelMatrix, treatmentKey } from "./design.mjs";
@@ -320,17 +319,27 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   const activeRuns = currentRuns.filter(isActiveRun);
   const spoiledRuns = currentRuns.filter((r) => !isActiveRun(r));
 
-  // If an entire planned block was emptied, schedule rescue runs in that missing block first;
-  // otherwise execute rescues in the latest active block (or planned max block).
+  // An availability list constrains scheduling but may not remove locked model columns.
+  // Otherwise assume all empty original blocks can be revisited; make that assumption explicit.
   const existingBlocks = currentRuns.map((r) => Number(r.block ?? r.plannedBlock ?? 1));
-  const repairBlock = options.repairBlock ?? (
-    diagnosis.emptyPlannedBlocks.length > 0
-      ? diagnosis.emptyPlannedBlocks[0]
-      : Math.max(1, ...existingBlocks)
-  );
+  const defaultBlocks = diagnosis.emptyPlannedBlocks.length > 0
+    ? diagnosis.emptyPlannedBlocks : [Math.max(1, ...existingBlocks)];
+  const hasAvailability = options.repairBlock !== undefined || Array.isArray(options.availableBlocks);
+  const requestedBlocks = options.repairBlock !== undefined
+    ? [options.repairBlock] : (options.availableBlocks ?? defaultBlocks);
+  const repairBlocks = Array.from(new Set((Array.isArray(requestedBlocks) ? requestedBlocks : [])
+    .filter((b) => Number.isInteger(b) && b >= 1 && b <= 6))).sort((a, b) => a - b);
+  const repairBlock = repairBlocks[0] ?? null;
+  const multiBlockSearch = repairBlocks.length > 1;
+  const blockNames = repairBlocks.map((b) => "B" + b).join(", ");
+  const fixedBlockNotice = hasAvailability || diagnosis.emptyPlannedBlocks.length > 1
+    ? (repairBlocks.length > 0
+      ? (hasAvailability ? "Available repair blocks: " : "Conditional on these original blocks being available: ") + blockNames + ". "
+      : "No repair blocks are marked available. ")
+    : "";
   // Evaluate the before column and every candidate on precisely the same basis,
   // including a proposed future block that has no observations yet.
-  const evalBlocks = Array.from(new Set([...lockedBlocks, ...diagnosis.unplannedBlocks, Number(repairBlock)])).sort((a, b) => a - b);
+  const evalBlocks = Array.from(new Set([...lockedBlocks, ...diagnosis.unplannedBlocks, ...repairBlocks])).sort((a, b) => a - b);
   const isExpanded = evalBlocks.some((b) => !lockedBlocks.includes(b));
   const strictEval = !isExpanded;
   const before = isExpanded
@@ -351,15 +360,17 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   const strategies = [];
 
   // Strategy 1: Exact Re-run of spoiled/dropped runs (if any spoiled)
-  if (spoiledRuns.length > 0) {
+  if (spoiledRuns.length > 0 && activeRuns.length > 0 && repairBlocks.length > 0) {
     const exactRuns = spoiledRuns.map((r, idx) =>
-      makeRepairRun(r.plannedLevels, repairBlock, idx + 1, "exact_rerun"),
+      makeRepairRun(r.plannedLevels,
+        multiBlockSearch && repairBlocks.includes(Number(r.plannedBlock)) ? Number(r.plannedBlock) : repairBlock,
+        idx + 1, "exact_rerun"),
     );
     const evalExact = scoreAugmented(activeRuns, exactRuns, factorCodes, includeBlock, evalBlocks, strictEval);
     strategies.push({
       id: "exact_rerun",
       name: "Exact Re-run of Spoiled Treatments",
-      summary: `Repeat the exact ${spoiledRuns.length} spoiled/dropped combination(s) in Block ${repairBlock}.`,
+      summary: "Repeat the spoiled/dropped treatments in the scheduled blocks below; this repeats treatments, not necessarily the original block schedule.",
       runsToAdd: exactRuns.length,
       totalRunsAfter: activeRuns.length + exactRuns.length,
       restoresFullRank: evalExact.alias.fullRank,
@@ -379,27 +390,37 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
 
   // Strategy 2: Composite-Score Rescue (bounded search up to maxBudget)
   // Monotonicity rule: NEVER add extra runs unless they strictly improve rank OR meaningfully improve D-eff / VIF / confounding!
-  const maxBudget = Math.min(4, Math.max(2, spoiledRuns.length + (diagnosis.unplannedBlockAdded ? 1 : 0)));
-  const candidates = buildCandidateVertices(plan, currentRuns);
+  const maxBudget = Math.min(4, Math.max(2, repairBlocks.length,
+    spoiledRuns.length + (diagnosis.unplannedBlockAdded ? 1 : 0)));
+  const candidates = activeRuns.length > 0 && repairBlocks.length > 0
+    ? buildCandidateVertices(plan, currentRuns) : [];
+  // Multi-block trials stay bounded and give each available block the same treatment pool.
+  const trialVertices = multiBlockSearch ? candidates.slice(0, Math.floor(128 / repairBlocks.length)) : candidates;
+  const choices = repairBlocks.flatMap((block) => trialVertices.map((cand) => ({ ...cand, block })));
+  const betterEval = (trial, current) => !current || (
+    multiBlockSearch && trial.alias.rank !== current.alias.rank
+      ? trial.alias.rank > current.alias.rank
+      : trial.score > current.score
+  );
 
   let bestDOpt = null;
   const chosenGreedy = [];
-  for (let step = 1; step <= maxBudget; step += 1) {
+  for (let step = 1; choices.length > 0 && step <= maxBudget; step += 1) {
     let bestCand = null;
     let bestEval = null;
-    for (const cand of candidates) {
+    for (const cand of choices) {
       const trialRuns = [
         ...chosenGreedy,
-        makeRepairRun(cand.levels, repairBlock, step, "d_optimal_rescue"),
+        makeRepairRun(cand.levels, cand.block, step, "d_optimal_rescue"),
       ];
       const ev = scoreAugmented(activeRuns, trialRuns, factorCodes, includeBlock, evalBlocks, strictEval);
-      if (!bestEval || ev.score > bestEval.score) {
+      if (betterEval(ev, bestEval)) {
         bestEval = ev;
         bestCand = cand;
       }
     }
     if (bestCand) {
-      chosenGreedy.push(makeRepairRun(bestCand.levels, repairBlock, step, "d_optimal_rescue"));
+      chosenGreedy.push(makeRepairRun(bestCand.levels, bestCand.block, step, "d_optimal_rescue"));
       const shouldAdopt = !bestDOpt
         || (!bestDOpt.eval.alias.fullRank && bestEval.alias.fullRank)
         || (!bestDOpt.eval.alias.fullRank && bestEval.alias.rank > bestDOpt.eval.alias.rank)
@@ -413,42 +434,48 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       }
       if (
         bestDOpt.eval.alias.fullRank
-        && bestDOpt.eval.alias.dEfficiency >= targetDeff
-        && bestDOpt.eval.alias.maxPrimaryCorr <= 0.25
-        && bestDOpt.eval.alias.maxBlockConfounding <= 0.25
+        && (multiBlockSearch || (
+          bestDOpt.eval.alias.dEfficiency >= targetDeff
+          && bestDOpt.eval.alias.maxPrimaryCorr <= 0.25
+          && bestDOpt.eval.alias.maxBlockConfounding <= 0.25
+        ))
       ) {
         break;
       }
     }
   }
 
-  // For 2-run budget on k <= 4, also check exact best pair ONLY if 1-run did not already meet target cleanly
-  if (factorCodes.length <= 4 && (!bestDOpt || bestDOpt.runs.length >= 2) && candidates.length <= 16) {
+  // Optional two-run enumeration, capped at 528 pairs, only if one run did not already suffice.
+  if (factorCodes.length <= 4 && choices.length >= 1 && choices.length <= 32
+      && (!bestDOpt || bestDOpt.runs.length >= 2)) {
     let bestPairEval = null;
     let bestPairRuns = null;
-    for (let i = 0; i < candidates.length; i += 1) {
-      for (let j = i; j < candidates.length; j += 1) {
+    for (let i = 0; i < choices.length; i += 1) {
+      for (let j = i; j < choices.length; j += 1) {
         const pairRuns = [
-          makeRepairRun(candidates[i].levels, repairBlock, 1, "d_optimal_rescue"),
-          makeRepairRun(candidates[j].levels, repairBlock, 2, "d_optimal_rescue"),
+          makeRepairRun(choices[i].levels, choices[i].block, 1, "d_optimal_rescue"),
+          makeRepairRun(choices[j].levels, choices[j].block, 2, "d_optimal_rescue"),
         ];
         const ev = scoreAugmented(activeRuns, pairRuns, factorCodes, includeBlock, evalBlocks, strictEval);
-        if (!bestPairEval || ev.score > bestPairEval.score) {
+        if (betterEval(ev, bestPairEval)) {
           bestPairEval = ev;
           bestPairRuns = pairRuns;
         }
       }
     }
-    if (bestPairEval && (!bestDOpt || bestPairEval.score > bestDOpt.eval.score + 0.5)) {
-      bestDOpt = { runs: bestPairRuns, eval: bestPairEval };
-    }
+    const pairImproves = bestPairEval && (!bestDOpt || (multiBlockSearch
+      ? (bestPairEval.alias.rank > bestDOpt.eval.alias.rank
+        || (bestPairEval.alias.fullRank && bestDOpt.runs.length > 2)
+        || (bestPairEval.alias.rank === bestDOpt.eval.alias.rank && bestPairEval.score > bestDOpt.eval.score + 0.5))
+      : bestPairEval.score > bestDOpt.eval.score + 0.5));
+    if (pairImproves) bestDOpt = { runs: bestPairRuns, eval: bestPairEval };
   }
 
   if (bestDOpt) {
     strategies.push({
       id: "d_optimal_rescue",
       name: "Composite-Score Rescue (Bounded Search)",
-      summary: `Add ${bestDOpt.runs.length} planned combination(s) in Block ${repairBlock} via bounded composite search (rank + D-eff - collinearity penalty; not a global-optimum claim).`,
+      summary: "Schedule the listed treatment/block combinations from a bounded rank-first search; no global-optimum claim.",
       runsToAdd: bestDOpt.runs.length,
       totalRunsAfter: activeRuns.length + bestDOpt.runs.length,
       restoresFullRank: bestDOpt.eval.alias.fullRank,
@@ -472,20 +499,21 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   const foldPool = spoiledRuns.length > 0 ? [...spoiledRuns, ...activeRuns] : activeRuns;
   const seenFold = new Set();
   const foldRuns = [];
-  for (const r of foldPool) {
+  for (const r of (repairBlocks.length > 0 && activeRuns.length > 0 ? foldPool : [])) {
     if (foldRuns.length >= foldCount) break;
     const flipped = { ...r.plannedLevels, [targetFactor]: -Number(r.plannedLevels[targetFactor]) };
     const key = treatmentKey(flipped, factorCodes);
     if (seenFold.has(key)) continue;
     seenFold.add(key);
-    foldRuns.push(makeRepairRun(flipped, repairBlock, foldRuns.length + 1, "targeted_foldover"));
+    const block = repairBlocks[foldRuns.length % repairBlocks.length];
+    foldRuns.push(makeRepairRun(flipped, block, foldRuns.length + 1, "targeted_foldover"));
   }
   if (foldRuns.length > 0) {
     const evalFold = scoreAugmented(activeRuns, foldRuns, factorCodes, includeBlock, evalBlocks, strictEval);
     strategies.push({
       id: "targeted_foldover",
       name: `Targeted Foldover (De-alias ${targetFactor})`,
-      summary: `Add ${foldRuns.length} sign-flipped run(s) on factor ${targetFactor} in Block ${repairBlock} to break 2FI aliasing.`,
+      summary: "Schedule sign-flipped combinations and inspect the resulting alias metrics.",
       runsToAdd: foldRuns.length,
       totalRunsAfter: activeRuns.length + foldRuns.length,
       restoresFullRank: evalFold.alias.fullRank,
@@ -522,23 +550,39 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   const dOptStrat = strategies.find((s) => s.id === "d_optimal_rescue") || null;
   const foldStrat = strategies.find((s) => s.id === "targeted_foldover") || null;
 
+  const unavailableEmptyBlocks = diagnosis.emptyPlannedBlocks.filter((b) => !repairBlocks.includes(b));
+  const searchScope = {
+    repairBlocks, availabilityAssumed: !hasAvailability, unavailableEmptyBlocks,
+    maxCompositeAddedRuns: maxBudget, treatmentBlockChoices: choices.length,
+  };
   let parityWithExact = false;
   let honestTradeoff = "All repair runs below are added as PLANNED (unmeasured) rows; their projected metrics take effect only after you execute and record y.";
 
   if (!anyRestoresRank) {
-    honestTradeoff = `No bounded repair option restores full rank for the ${isExpanded ? "expanded" : "locked"} ${before.requiredRank}-term model (${activeRuns.length} usable run(s) remaining). Do not apply a partial rescue; re-run the preregistered protocol from scratch.`;
+    const scope = repairBlocks.length ? ("in " + blockNames) : "with no available blocks";
+    honestTradeoff = `No bounded repair option restores full rank ${scope} for the ${isExpanded ? "expanded" : "locked"} ${before.requiredRank}-term model. `
+      + (activeRuns.length === 0 ? "No active original rows remain for a partial rescue. "
+        : `Composite search tried up to ${maxBudget} new runs in the available scope. `)
+      + (unavailableEmptyBlocks.length > 0
+        ? `Original ${unavailableEmptyBlocks.map((b) => "B" + b).join(", ")} cannot be revisited within this scope. `
+        : "")
+      + "Check block availability or compare a separate model; this result is not proof that other scopes or budgets cannot work.";
     return {
       diagnosis,
       comparisonBasis,
       repairBlock,
+      searchScope,
       recommendedId: null,
       parityWithExact: false,
-      honestTradeoff: basisNotice + honestTradeoff,
+      honestTradeoff: basisNotice + fixedBlockNotice + honestTradeoff,
       strategies: strategies.map(({ _score, ...rest }) => ({ ...rest, recommended: false })),
     };
   }
 
-  if (exactStrat && dOptStrat) {
+  if (exactStrat && dOptStrat && (!exactStrat.restoresFullRank || !dOptStrat.restoresFullRank)) {
+    const projection = (s) => s.restoresFullRank ? (s.dEfficiencyAfter + "% projected D-eff") : "D-eff N/A (rank lost)";
+    honestTradeoff = `Exact Re-run (+${exactStrat.runsToAdd}: ${projection(exactStrat)}) vs Composite-Score Rescue (+${dOptStrat.runsToAdd}: ${projection(dOptStrat)}). Both are projections until the planned rows are measured.`;
+  } else if (exactStrat && dOptStrat) {
     const sameCount = exactStrat.runsToAdd === dOptStrat.runsToAdd;
     const sameDeff = Math.abs(exactStrat.dEfficiencyAfter - dOptStrat.dEfficiencyAfter) < 0.05;
     const sameVif = (exactStrat.maxVifAfter === null && dOptStrat.maxVifAfter === null)
@@ -573,7 +617,10 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
 
   // Pick deterministic recommendation (prefer simpler strategy on ties; never recommend a rank-deficient option)
   strategies.sort((a, b) => b._score - a._score);
-  const topFullRank = strategies.find((s) => s.restoresFullRank) || null;
+  const viable = strategies.filter((s) => s.restoresFullRank);
+  // In a multi-block loss, favor the lowest tested run cost that restores rank.
+  if (multiBlockSearch && diagnosis.emptyPlannedBlocks.length > 1) viable.sort((a, b) => a.runsToAdd - b.runsToAdd);
+  const topFullRank = viable[0] || null;
   const recommendedId = topFullRank ? topFullRank.id : null;
   const cleanStrategies = strategies.map(({ _score, ...rest }) => ({
     ...rest,
@@ -584,9 +631,10 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     diagnosis,
     comparisonBasis,
     repairBlock,
+    searchScope,
     recommendedId,
     parityWithExact,
-    honestTradeoff: basisNotice + honestTradeoff,
+    honestTradeoff: basisNotice + fixedBlockNotice + honestTradeoff,
     strategies: cleanStrategies,
   };
 }

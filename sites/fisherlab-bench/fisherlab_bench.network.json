@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
+    "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
     "sample_queries": [
       "What is the exact defining relation and current rank of the active experiment?",
       "Mark run R03 as spoiled, shift run R07 to block 1, and compare the minimum repair strategies side by side.",
@@ -33,7 +33,7 @@
     {
       "name": "bench_coordinator",
       "function": {
-        "description": "Helps visitors execute factorial experiments, diagnose spoiled runs or block drift, compare minimum rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and call peer audit sites.",
+        "description": "Helps visitors execute factorial experiments, diagnose spoiled runs or block drift, compare bounded repair options, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and call peer audit sites.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -47,7 +47,7 @@
           ]
         }
       },
-      "instructions": "\nYou are the assistant on the {site_name} website. You help scientists and engineers execute 2^k and 2^(k-p) factorial designs, diagnose spoiled runs or block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier diagnostics, seal anonymous SHA-256 preregistrations, and audit runs against external registries.\n{grounding_rules}\nHow to work:\n- For switching presets, marking spoiled or shifted runs, computing repair options, applying rescue runs, or running ANOVA and outlier forensics, ask repair_analyst and pass all run IDs and settings in one request.\n- For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once the visitor gives the protocol ID and anonymous public title.\n- For independent cross-origin missing-run audits, protocol lookup, or replication comparisons, ask protocol_registry with only anonymous protocol IDs, run IDs, and block shifts (under 140 characters).\n- For auditing multiple-testing luck across repeated prompt or model search tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).\n{partner_rules}\n{cruse_rules}\n",
+      "instructions": "\nYou are the assistant on the {site_name} website. You help scientists and engineers execute 2^k and 2^(k-p) factorial designs, diagnose spoiled runs or block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier diagnostics, seal anonymous SHA-256 preregistrations, and audit runs against external registries.\n{grounding_rules}\nHow to work:\n- For switching presets, marking spoiled or shifted runs, computing repair options, applying rescue runs, or running ANOVA and outlier forensics, ask repair_analyst and pass all run IDs and settings in one request.\n- For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once the visitor gives the protocol ID and anonymous public title.\n- For independent cross-origin missing-run audits, protocol lookup, or replication comparisons, ask protocol_registry with only anonymous protocol IDs, run IDs, and block shifts (under 140 characters).\n- For auditing multiple-testing luck across repeated prompt or model search tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).\n{partner_rules}\n{cruse_rules}\n",
       "tools": [
         "website_get_bench_state",
         "website_toggle_comparison_view",
@@ -60,7 +60,7 @@
     {
       "name": "repair_analyst",
       "function": {
-        "description": "Loads presets, records spoiled runs or block shifts, computes minimum D-optimal repair strategies, applies rescue runs, and runs exact blocked ANOVA and outlier diagnostics.",
+        "description": "Loads presets, records spoiled runs or block shifts, computes bounded repair strategies, applies rescue runs, and runs exact blocked ANOVA and outlier diagnostics.",
         "parameters": {
           "type": "object",
           "properties": {

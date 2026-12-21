@@ -1,25 +1,21 @@
-# 100-Second YouTube Demo Video Script — FisherLab (Polymer-First Narrative, Human Narration)
+# FisherLab demo: four missing runs, one decision
 
-> **Compliance Checklist:** Target duration **1:35–1:45 (≤ 105 seconds)** (strictly under 2:00), real human voice (NOT AI-generated TTS), show real HTTPS URL bar (`https://fisherlab-bench.pages.dev/` & `https://fisherlab-registry.pages.dev/`), zero copyrighted music or third-party trademarks.
+**Target: 1:40–1:50, hard cap under 2:00.** This is a recording guide, not a completed video. Record the real public application in a browser with the URL visible. Explain it yourself in your own voice, in English or with an English translation. No AI voiceover or simulated screen. Use only the version you actually show; if the candidate is not yet deployed, record r2771829 and use the live preset menu. Keep notifications, keys, browser profile and unrelated tabs out of frame.
 
----
+| Time | Show in the real browser | Suggested speaking beats (make them yours) |
+|---|---|---|
+| 0:00–0:13 | Start on Polymer, with 6/6 visible. Click **Simulate: Lose Entire Block 2** as you explain. | "Four print runs just failed. Before spending on another one, I need to know which questions my data can still answer." |
+| 0:13–0:34 | Hold **3/6 LOST** and **N/A** on screen. Point to the planned model and missing run IDs. | "This is a simulated Polymer experiment. The original plan has six model terms. Losing Block Two leaves only three estimable. Dropping the missing block from the model would answer a different question." |
+| 0:34–0:57 | Open the **Repair Comparison Table**. Show the +3 and +4 columns together; leave two seconds for the numbers. | "With three more prints, this plan recovers six-of-six rank at 90.71 percent projected efficiency. An exact four-run repeat gets to 100 percent. Which one I'd choose depends on whether I can afford the extra print." |
+| 0:57–1:18 | Keep the damaged sheet. Click **Verify Live on Protocol Registry (Origin B, Zero-Key)**. Hold briefly on consent, then authorize and show the missing runs and locked rank. | "A second site checks the same deviations against the coded protocol. I approve the request here. It reports four missing runs and the same rank loss without needing the measurements or private factor names." |
+| 1:18–1:34 | Apply +3, point to **planned (unmeasured)**, then Undo. | "These rows are a plan, not new results. Undo takes me back to the damaged experiment." |
+| 1:34–1:44 | Open the public **/code/** hub. Show the reproducibility ZIP, not a wall of numbers. | "The demo is synthetic. The source and replayable tests are public. Download the kit if you want to check the decision yourself." |
 
-### 0:00 – 0:25 | Open on Polymer `2^(4-1)` Losing an Entire Block (Not 100% Safe!)
-*(Screen: `https://fisherlab-bench.pages.dev/` → click preset **`Polymer 3D-Print 2^(4-1) Res IV`** (`I = ABCD | Block = AB`, baseline `6 / 6 (Full)`, `100%`, `VIF 1`). Click **`Simulate: Lose Entire Block 2`** (`R05–R08` spoiled). Point directly to `Locked Model Rank: 3 / 6 (LOST)`, `D-Efficiency: N/A (Rank Lost)`, `VIF ∞`, and the plain-language explanation showing exact inseparable linear pairs and empty Block 2.)*
+Speak at a measured pace; time the real export, including the first and last frame. If the Registry takes longer than expected, cut the dead time and label it as a cut, not a fabricated instant response. Do not claim a human pilot, physical experiment, or every possible model path passed.
 
-"Hi, I'm Alnov, and this is **FisherLab**—two open agentic websites built to audit broken factorial experiments across origins. On this 4-factor Polymer 3D-printing `2^(4-1)` protocol, suppose the entire Day-2 spool fails—Runs 5 through 8 are lost. A naive spreadsheet drops the empty block column and hides the damage. FisherLab locks the preregistered 6-column model, reports Rank Lost 3 of 6, withholds D-efficiency as N/A, and names the exact unestimable block contrast."
+## Screenshots for the submission
 
-### 0:25 – 0:55 | Crisp Rescue Trade-off (+3 Restores Rank vs. +4 Restores 100%)
-*(Screen: Click **`Switch to Repair Comparison Table`**. Highlight the crystal-clear trade-off callout: **Composite-Score Rescue (+3 planned runs)** restores full `6/6` rank at **`90.71%` D-efficiency (`VIF 1.286`)** saving 1 run, vs **Exact Re-run (+4 planned runs)** reaching **`100%` (`VIF 1.0`)**, while **Targeted Foldover (+4)** fails to restore rank (`0%`) and its Apply button is disabled. Click **`Apply +3 Planned Rescue Run(s)`** → point to **`planned (unmeasured)`** badges → click **`Undo`** and show every metric and VIF snap cleanly back in sync.)*
+1. **Required strong shot:** In actual Chrome, show the damaged Polymer **Repair Comparison Table** with the URL bar and both +3 / 90.71% and +4 / 100% rows readable. Suggested caption: "Synthetic Polymer recovery. Three planned runs restore the locked rank; four reach higher projected efficiency."
+2. Optional: show the second origin's Polymer verdict with **R05–R08 missing** and **3/6**. Do not make up a composite of screens that never appeared together. Verify the public upload while logged out and add the provided link yourself.
 
-"Here is the real decision trade-off. In our Repair Comparison Table, bounded composite search restores full 6-of-6 rank with three planned runs in Block 2 at 90.7% projected D-efficiency—saving one print run—while an exact four-run repeat recovers full 100% orthogonality, and foldover cannot restore rank at all so its Apply button stays disabled. Every rescue row is explicitly tagged planned and unmeasured until run in the lab, and one-click Undo restores both the matrix and VIFs in lockstep."
-
-### 0:55 – 1:25 | Cross-Origin Protocol Registry + Stale Audit Guard + Fail-Closed Identity
-*(Screen: Scroll to Local `sly_data` Privacy Vault showing `"Nozzle Temp"` and `"Layer Height"` stay in browser memory. Click **`Verify Live on Protocol Registry (Origin B, Zero-Key)`** → pause 2s on Consent Card (`<140` chars, zero private labels) → click **`Allow Cross-Origin Audit`** → Origin B responds live over `ActionBridgeClient` with separate **Run Compliance** (`MISSING_RUNS_DETECTED`) and **Model Estimability** (`Model rank-deficient 3/6`). Click **`Undo`** back to `INTACT` and show the old verdict immediately flip to **`[HISTORICAL AUDIT — STALE]`** with a **`Re-audit`** button.)*
-
-"Notice my private factor names stay strictly inside browser-local `sly_data`. Auditing against our independent **Protocol Registry** on a second origin asks explicit consent first, then returns separate run-compliance and locked-model-rank verdicts that match Bench 100%. The moment I undo or edit the bench, the prior Registry verdict marks itself stale instead of contradicting the screen—and unregistered custom designs are refused fail-closed."
-
-### 1:25 – 1:42 | Live 3-Agent Neuro-SAN + Public `/code/` Repro Kit & Honest Pilot Limits
-*(Screen: Brief view of the 3-agent Neuro-SAN chat panel running keyless via our publisher-funded Workers AI router (or Mozilla Otari BYOK), then switch to `https://fisherlab-bench.pages.dev/code/` showing 12/12 live browser checks, the downloadable self-contained Repro ZIP, Apache-2.0 license, official checker log, and `PILOT_PROTOCOL.md`.)*
-
-"Under the hood, a three-agent Neuro-SAN network runs keyless via our publisher-funded router or your own Mozilla Otari key. Every Apache-2.0 source module, a single downloadable repro ZIP with 28 labeled benchmarks, our official checker log, and our spreadsheet-versus-FisherLab pilot protocol are publicly verifiable without login at `/code/`. Thanks for watching!"
+[Contest submission instructions](https://cognizant-agenticweb.devpost.com/) · [Official rules](https://cognizant-agenticweb.devpost.com/rules)

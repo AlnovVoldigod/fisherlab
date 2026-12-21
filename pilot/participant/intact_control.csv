@@ -1,0 +1,9 @@
+run_id,planned_block,A,B,C,reported_block,status,response_y_synthetic
+R01,1,-1,-1,1,1,completed,75
+R02,1,1,-1,1,1,completed,91
+R03,1,1,-1,-1,1,completed,79
+R04,1,1,1,1,1,completed,83
+R05,1,-1,-1,-1,1,completed,68
+R06,1,1,1,-1,1,completed,73
+R07,1,-1,1,1,1,completed,69
+R08,1,-1,1,-1,1,completed,62

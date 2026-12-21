@@ -113,6 +113,103 @@ test("BenchStore preserves locked 5-column model when entire Block 2 (R05-R08) i
   assert.equal(prop.recommendedId, "exact_rerun");
 });
 
+test("Block-loss simulation affects only active rows from the specified planned block", () => {
+  const store = new BenchStore();
+  store.loadPreset("llm_prompt_eval");
+  const initial = { runs: structuredClone(store.runs), version: store.benchVersion, undo: store.undoStack.length };
+  assert.equal(store.simulatePlannedBlockLoss(2).ok, false);
+  assert.deepEqual(initial, { runs: store.runs, version: store.benchVersion, undo: store.undoStack.length });
+
+  store.loadPreset("polymer_res4");
+  const loss = store.simulatePlannedBlockLoss(2);
+  assert.equal(loss.ok, true);
+  assert.deepEqual(loss.spoiledRunIds, ["R05","R06","R07","R08"]);
+  assert.equal(loss.diagnosis.current.rank, 3);
+  assert.equal(loss.diagnosis.current.requiredRank, 6);
+  const lossVersion = store.benchVersion;
+  assert.equal(store.simulatePlannedBlockLoss(2).ok, false);
+  assert.equal(store.benchVersion, lossVersion);
+  assert.equal(store.undoLastChange().diagnosis.current.rank, 6);
+});
+
+test("Numerically exact Polymer fit retains effects without false p-values or outlier flags", () => {
+  const store = new BenchStore();
+  store.loadPreset("polymer_res4");
+  const result = store.analyze();
+  assert.equal(result.ok, true);
+  assert.equal(result.inferenceStatus, "numerically-exact-fit");
+  assert.equal(result.residual.df, 2);
+  assert.equal(result.rmse, 0);
+  assert.ok(result.anova.some((row) => Math.abs(row.effect) > 0));
+  assert.ok(result.anova.every((row) => row.fStat === null && row.pValue === null));
+  assert.deepEqual(result.flaggedOutliers, []);
+  assert.ok(result.runDiagnostics.every((row) => !row.flagged && row.externalStud === null
+    && row.bonferroniP === null && row.cooksD === null));
+});
+
+test("Constant Lab B outcomes are inconclusive rather than a 3/3 agreement", async () => {
+  const store = new BenchStore();
+  await store.prepareReplicationSheet("test-constant-lab", "blank");
+  for (const r of store.replicationSheet.runs) assert.equal(store.updateReplicationOutcome(r.runId, 20).ok, true);
+  const result = store.replicationComparison;
+  assert.equal(result.verdict, "INCONCLUSIVE_DIRECTIONS");
+  assert.deepEqual([result.sharedTerms, result.comparableTerms, result.signMatches, result.inconclusiveTerms], [3, 0, 0, 3]);
+});
+
+test("Lab B measurements survive Original edits while direction and Undo use the current revision", async () => {
+  const store = new BenchStore();
+  await store.prepareReplicationSheet("independent-lab-b", "consistent");
+  const before = structuredClone(store.replicationSheet);
+  assert.equal(store.replicationComparison.signMatches, 3);
+  assert.equal(store.runs.find((r) => r.runId === "R01").y, 21.6);
+  assert.equal(store.markRunEvent({ runId: "R01", y: 11.6 }).ok, true);
+  assert.deepEqual(store.replicationSheet, before);
+  assert.equal(store.replicationComparison.originalBenchVersion, store.benchVersion);
+  assert.equal(store.replicationComparison.signMatches, 0);
+  assert.equal(store.replicationComparison.signReversals, 3);
+  assert.equal(store.replicationComparison.verdict, "SIGN_REVERSAL");
+  assert.equal(store.undoLastChange().ok, true);
+  assert.equal(store.replicationComparison.signMatches, 3);
+  assert.deepEqual(store.replicationSheet, before);
+  assert.equal(store.replicationComparison.originalBenchVersion, store.benchVersion);
+  store.simulatePlannedBlockLoss(2);
+  assert.equal(store.replicationComparison.ok, false);
+  assert.match(store.replicationComparison.reason, /Original.*rank/i);
+  assert.equal(store.replicationSheet.runs.length, 8);
+});
+
+test("Clearing a response marks the row planned without changing its role in the scheduled design", () => {
+  const store = new BenchStore();
+  const clear = store.markRunEvent({ runId: "R01", y: " " });
+  assert.equal(clear.updatedRun.status, "planned");
+  assert.equal(clear.updatedRun.y, null);
+  assert.equal(clear.diagnosis.usableCount, 8);
+  assert.equal(clear.diagnosis.measuredCount, 7);
+  assert.equal(clear.diagnosis.current.rank, 5);
+  assert.equal(store.analyze({ include2FI: false }).completedCount, 7);
+  assert.equal(store.markRunEvent({runId: "R01", status: "completed"}).updatedRun.status, "planned");
+  const reenter = store.markRunEvent({ runId: "R01", y: 0 });
+  assert.equal(reenter.updatedRun.status, "completed");
+  assert.equal(reenter.updatedRun.y, 0);
+  assert.equal(reenter.diagnosis.measuredCount, 8);
+  store.markRunEvent({ runId: "R01", status: "spoiled" });
+  assert.equal(store.markRunEvent({ runId: "R01", y: 21 }).updatedRun.status, "spoiled");
+});
+
+test("Late Lab B sheets cannot overwrite a later protocol, including a switch back", async () => {
+  const store = new BenchStore();
+  let resolve;
+  const pending = new Promise((done) => { resolve = done; });
+  store.exportReplicationSheet = () => pending;
+  const load = store.prepareReplicationSheet("old");
+  store.loadPreset("polymer_res4");
+  store.loadPreset("coffee_blocked");
+  resolve({});
+  const result = await load;
+  assert.equal(result.ok, false);
+  assert.equal(store.replicationSheet, null);
+});
+
 test("Repair comparison uses one model for before and all projected columns when blocks change", () => {
   const store = new BenchStore();
   store.loadPreset("screening_73");

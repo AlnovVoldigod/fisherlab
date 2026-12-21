@@ -153,7 +153,7 @@ test("doe-paper Query #4: Replicated 2^3 outlier diagnostics flags Run 11 glitch
   assert.ok(res.withoutOutliers && res.withoutOutliers.afterRmse < 0.6);
 });
 
-test("Partial Run Repair: detects dropped runs + unplanned block split and proposes minimum rescue runs", () => {
+test("Partial Run Repair: detects dropped runs + unplanned block split and compares bounded rescue options", () => {
   const plan = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 1, seed: "repair-demo" });
   // Simulate mid-experiment crisis: drop 2 runs with A=+1 and move 2 runs to unplanned Day 2
   const damaged = plan.runs.map((r, idx) => {
@@ -231,6 +231,57 @@ test("Preregistered Protocol SHA-256 commitment catches 1-byte tampering & missi
   );
   assert.equal(comp.verdict, "CONSISTENT_DIRECTIONS");
   assert.equal(comp.signReversals, 0);
+});
+
+test("Effect directions exclude zero and near-zero estimates and state the real denominator", () => {
+  const terms = (values) => values.map((effect, i) => ({ term: "ABCDEF"[i], effect }));
+  const mixed = compareReplicationEffects(
+    terms([3, 4, 5, 0, 0, 1e-9]),
+    terms([2, -1, 0, -2, 0, 2]),
+  );
+  assert.deepEqual(mixed.rows.map((row) => row.sameSign), [true, false, null, null, null, null]);
+  assert.deepEqual([mixed.sharedTerms, mixed.comparableTerms, mixed.inconclusiveTerms], [6, 2, 4]);
+  assert.deepEqual([mixed.signMatches, mixed.signReversals], [1, 1]);
+  assert.equal(mixed.verdict, "PARTIAL_DISAGREEMENT");
+  assert.equal(compareReplicationEffects(terms([1e6, 0.01]), terms([1e6, -0.01])).rows[1].sameSign, null);
+  const scaled = compareReplicationEffects(terms([1e-10]), terms([-1e-10]), { absoluteTolerance: 0 });
+  assert.equal(scaled.verdict, "SIGN_REVERSAL");
+  const empty = compareReplicationEffects(terms([3, 2]), terms([0, 0]));
+  assert.deepEqual([empty.signMatches, empty.signReversals, empty.comparableTerms, empty.inconclusiveTerms], [0, 0, 0, 2]);
+  assert.equal(empty.verdict, "INCONCLUSIVE_DIRECTIONS");
+  assert.ok(empty.rows.every((row) => row.ratio === null));
+});
+
+test("Two empty original blocks can be repaired only if both can be revisited", () => {
+  const p = generateFactorialPlan({ factors: 3, blocks: 4, replicates: 4, seed: "audit-blocks" });
+  const loss = p.runs.map((r, i) => ({
+    ...r, status: r.plannedBlock <= 2 ? "completed" : "dropped", y: r.plannedBlock <= 2 ? 40 + i : null,
+  }));
+  const proposal = proposeRepairStrategies(p, loss);
+  assert.deepEqual([proposal.diagnosis.current.rank, proposal.diagnosis.current.requiredRank], [5, 7]);
+  assert.deepEqual(proposal.searchScope.repairBlocks, [3, 4]);
+  assert.equal(proposal.searchScope.availabilityAssumed, true);
+  assert.match(proposal.honestTradeoff, /Conditional on.+B3, B4/);
+  const allowed = proposeRepairStrategies(p, loss, { availableBlocks: [3, 4] });
+  assert.equal(allowed.recommendedId, "d_optimal_rescue");
+  const rescue = allowed.strategies.find((row) => row.id === allowed.recommendedId);
+  assert.equal(rescue.runsToAdd, 2);
+  assert.equal(rescue.restoresFullRank, true);
+  assert.deepEqual(rescue.addedRuns.map((run) => run.block).sort(), [3, 4]);
+  assert.ok(rescue.addedRuns.every((run) => run.y === null && run.status === "planned"));
+  const applied = diagnoseRunSheet(p, applyRepairStrategy(loss, rescue));
+  assert.deepEqual([applied.current.rank, applied.current.requiredRank, applied.measuredOnly.rank], [7, 7, 5]);
+  assert.ok(allowed.searchScope.treatmentBlockChoices <= 128);
+
+  for (const avail of [[3], []]) {
+    const constrained = proposeRepairStrategies(p, loss, { availableBlocks: avail });
+    assert.equal(constrained.recommendedId, null);
+    assert.deepEqual(constrained.comparisonBasis.blocks, [1, 2, 3, 4]);
+    assert.equal(constrained.comparisonBasis.current.requiredRank, 7);
+    assert.ok(constrained.searchScope.unavailableEmptyBlocks.includes(4));
+    assert.match(constrained.honestTradeoff, /within this scope/);
+    assert.ok(constrained.strategies.flatMap((strategy) => strategy.addedRuns).every((run) => avail.includes(run.block)));
+  }
 });
 
 test("GF(2) custom negative generator parsing works accurately", () => {
