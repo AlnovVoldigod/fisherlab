@@ -567,10 +567,9 @@ export class BenchStore {
       droppedRunIds: dropped,
       shiftedRuns: shifted,
       anonymousFactorCodes: [...this.plan.factorCodes],
-      privateFieldsStripped: [
-        ...Object.entries(this.privateFactorMap).map(([k, v]) => `${k} ("${v.name}")`),
-        "privateHypothesis",
-      ],
+      // This metadata is also exposed in the assistant's current state.
+      // Send only field descriptors, never the stripped values themselves.
+      privateFieldsStripped: [...Object.keys(this.privateFactorMap), "privateHypothesis"],
       requestPreview,
     };
   }
@@ -607,10 +606,19 @@ export class BenchStore {
         return {
           ok: false,
           field: "publicTitle",
-          reason: `Privacy guard blocked sealing: publicTitle contains local sly_data label "${info.name}". Use anonymous factor codes (A, B, C) instead.`,
+          reason: "Privacy guard blocked sealing: the public title includes a private factor label. Use anonymous factor codes instead.",
         };
       }
     }
+    const privateNote = this.privateHypothesis.trim().toLowerCase();
+    if (privateNote.length >= 6 && publicTitle.toLowerCase().includes(privateNote)) {
+      return {
+        ok: false,
+        field: "publicTitle",
+        reason: "Privacy guard blocked sealing: the public title includes the private note. Choose an anonymous title.",
+      };
+    }
+
     return {
       ok: true,
       normalized: {

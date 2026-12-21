@@ -18,6 +18,7 @@ export class RegistryPage {
     await this.store.ensureReady();
     this.bindEvents();
     this.render();
+    this.clearReplicationPreview(this.selectedProtocolId);
     await this.runSelectedAudit();
   }
 
@@ -92,7 +93,7 @@ export class RegistryPage {
     if (protocolId) {
       const p = document.createElement("p");
       p.className = "meta-sub";
-      p.textContent = `No replication CSV generated for ${protocolId} yet. Click "Generate Blinded Replication CSV" above.`;
+      p.textContent = `No replication CSV generated for ${protocolId} yet. Generate a blinded CSV above.`;
       out.append(p);
     }
   }
@@ -112,8 +113,34 @@ export class RegistryPage {
     return true;
   }
 
+  async selectProtocol(protocolId, { focusAudit = false } = {}) {
+    if (!this.store.getProtocol(protocolId).ok) return;
+    if (protocolId !== this.selectedProtocolId) {
+      this.selectedProtocolId = protocolId;
+      this.droppedIds.clear();
+      this.shiftedBlocks.clear();
+      this.tamperByte = false;
+      this.clearReplicationPreview(protocolId);
+      this.renderProtocolList();
+      this.renderRunChecklist();
+    }
+    const target = focusAudit ? "#auditor-heading" : "#protocol-list .active";
+    document.querySelector(target)?.focus({ preventScroll: !focusAudit });
+    return this.runSelectedAudit();
+  }
+
+  focusRunAction(runId, action) {
+    const buttons = document.querySelectorAll("#audit-run-rows button[data-run-id]");
+    [...buttons].find((button) => button.dataset.runId === runId && button.dataset.runAction === action)
+      ?.focus({ preventScroll: true });
+  }
+
   bindEvents() {
     if (typeof document === "undefined") return;
+
+    document.querySelector("#btn-open-polymer-audit")?.addEventListener("click", () => {
+      this.selectProtocol("FL-POLYMER-2026", { focusAudit: true });
+    });
 
     document.querySelector("#btn-drop-r03")?.addEventListener("click", async () => {
       this.droppedIds.clear();
@@ -272,17 +299,7 @@ export class RegistryPage {
       hash.textContent = `SHA-256: ${p.commitmentSha256.slice(0, 24)}…`;
 
       card.append(top, title, hash);
-      card.addEventListener("click", async () => {
-        this.selectedProtocolId = p.protocolId;
-        this.droppedIds.clear();
-        this.shiftedBlocks.clear();
-        this.tamperByte = false;
-        this.clearReplicationPreview(p.protocolId);
-        this.renderProtocolList();
-        host.querySelector(".proto-card.active")?.focus({ preventScroll: true });
-        this.renderRunChecklist();
-        await this.runSelectedAudit();
-      });
+      card.addEventListener("click", () => this.selectProtocol(p.protocolId));
       host.append(card);
     }
   }
@@ -316,7 +333,8 @@ export class RegistryPage {
       if (isDropped) tr.className = "row-missing";
       else if (actualBlock !== r.plannedBlock) tr.className = "row-shifted";
 
-      const tdId = document.createElement("td");
+      const tdId = document.createElement("th");
+      tdId.scope = "row";
       tdId.className = "mono";
       tdId.textContent = r.runId;
 
@@ -332,10 +350,14 @@ export class RegistryPage {
       dropBtn.type = "button";
       dropBtn.className = "mini-btn";
       dropBtn.textContent = isDropped ? "Restore Run" : "Drop Run";
+      dropBtn.dataset.runId = r.runId;
+      dropBtn.dataset.runAction = "drop";
+      dropBtn.setAttribute("aria-label", dropBtn.textContent + " " + r.runId);
       dropBtn.addEventListener("click", async () => {
         if (this.droppedIds.has(r.runId)) this.droppedIds.delete(r.runId);
         else this.droppedIds.add(r.runId);
         this.renderRunChecklist();
+        this.focusRunAction(r.runId, "drop");
         await this.runSelectedAudit();
       });
       tdDrop.append(dropBtn);
@@ -346,10 +368,14 @@ export class RegistryPage {
       shiftBtn.className = "mini-btn";
       shiftBtn.disabled = isDropped;
       shiftBtn.textContent = actualBlock === r.plannedBlock ? "Shift Block" : "Reset Block";
+      shiftBtn.dataset.runId = r.runId;
+      shiftBtn.dataset.runAction = "shift";
+      shiftBtn.setAttribute("aria-label", shiftBtn.textContent + " for " + r.runId);
       shiftBtn.addEventListener("click", async () => {
         if (this.shiftedBlocks.has(r.runId)) this.shiftedBlocks.delete(r.runId);
         else this.shiftedBlocks.set(r.runId, r.plannedBlock === 1 ? 2 : 1);
         this.renderRunChecklist();
+        this.focusRunAction(r.runId, "shift");
         await this.runSelectedAudit();
       });
       tdShift.append(shiftBtn);
@@ -365,6 +391,8 @@ export class RegistryPage {
     if (!box || !report) return;
     box.replaceChildren();
     box.hidden = false;
+    box.classList.toggle("verdict-state-clean", report.verdict === "VERIFIED_COMPLETE");
+    box.classList.toggle("verdict-state-review", report.verdict !== "VERIFIED_COMPLETE");
 
     if (destination === "#assistant-audit-output") {
       const heading = document.createElement("h3");

@@ -9,42 +9,54 @@
   <script type="module" src="site.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#ledger-heading">Skip to protocol selection</a>
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand-lockup">
-        <span class="brand-mark" aria-hidden="true">§</span>
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M8 7h13l3 3v15H8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m20 7v4h4M12 17l3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <div>
           <div class="brand-name">FisherLab Protocol Registry</div>
-          <div class="brand-sub">Origin B · Independent SHA-256 Experimental Preregistration &amp; Audit Peer</div>
+          <div class="brand-sub">02 / Independent audit</div>
         </div>
       </div>
-      <div class="topbar-meta">
+      <nav class="topbar-meta" aria-label="FisherLab sites">
         <span id="registry-version-badge" class="mono-pill">Ledger v1</span>
-        <a id="bench-partner-link" class="nav-link" href="https://fisherlab-bench.pages.dev/">Open FisherLab Bench &rarr;</a>
-      </div>
+        <a id="bench-partner-link" class="nav-link" href="https://fisherlab-bench.pages.dev/">&larr; Back to Bench</a>
+      </nav>
     </div>
   </header>
 
   <main class="container main-grid">
-    <section class="hero-strip">
-      <h1>Audit experimental runs against locked design commitments</h1>
-      <p id="registry-policy">
-        Stores anonymous coded design matrices and SHA-256 commitments only. Never stores personal names, reagent formulas, or raw experimental hypotheses. Any Open Agentic Website can call this registry's read-only action bridge to catch silently dropped runs, unplanned block shifts, or 1-byte protocol tampering.
-      </p>
+    <section class="hero-strip" aria-labelledby="registry-intro">
+      <div class="hero-copy">
+        <span class="eyebrow">DESIGN OF EXPERIMENTS / PROTOCOL REGISTRY</span>
+        <h1 id="registry-intro">Check the run sheet against the original plan.</h1>
+        <p id="registry-policy">This second site checks coded runs against a locked plan for missing runs, block changes, or a changed commitment. It does not need measurements, private factor names, or a model call for this check.</p>
+        <button type="button" id="btn-open-polymer-audit" class="primary-btn" aria-controls="audit-verdict-box">Open the Polymer protocol</button>
+      </div>
+      <aside class="scenario-card" aria-labelledby="registry-check-heading">
+        <span class="scenario-label">TWO QUESTIONS / ONE AUDIT</span>
+        <h2 id="registry-check-heading">The plan vs. the report</h2>
+        <ul>
+          <li><strong>Run compliance</strong> Did each run occur in its planned block?</li>
+          <li><strong>Model rank</strong> Can the original model still estimate all its terms?</li>
+        </ul>
+      </aside>
     </section>
 
     <div class="two-col">
       <section class="panel" aria-labelledby="ledger-heading">
         <div class="panel-head">
-          <h2 id="ledger-heading">Preregistered Protocols</h2>
-          <span class="hint">Select a protocol to audit or replicate</span>
+          <h2 id="ledger-heading" tabindex="-1">Choose a protocol</h2>
+          <span class="hint">Select a locked plan for the audit or blinded CSV.</span>
         </div>
         <div id="protocol-list" class="proto-list"></div>
+        <a class="workspace-jump" href="#auditor-heading">Go to the audit for this plan &darr;</a>
 
-        <hr class="divider">
-
-        <h3>Preregister &amp; Lock New Protocol</h3>
-        <form id="lock-form" class="compact-form">
+        <details class="advanced-panel">
+          <summary>Preregister a new coded protocol</summary>
+          <p class="hint">This stores a locked record in this browser. Use anonymous terms only.</p>
+          <form id="lock-form" class="compact-form">
           <div class="field-row">
             <label>Protocol ID <input name="protocolId" required placeholder="FL-TRIAL-01" maxlength="32"></label>
             <label>Domain Tag <input name="domainTag" placeholder="physical-formulation" maxlength="40"></label>
@@ -80,14 +92,15 @@
           <label>Randomization Seed (optional) <input name="seed" placeholder="lab-2026-seed" maxlength="48"></label>
           <p id="lock-error" class="error-line" role="alert"></p>
           <button type="submit" class="primary-btn">Lock SHA-256 Commitment</button>
-        </form>
-        <div id="lock-receipt" class="receipt-box" aria-live="polite"></div>
+          </form>
+          <div id="lock-receipt" class="receipt-box" aria-live="polite"></div>
+        </details>
       </section>
 
       <section class="panel" aria-labelledby="auditor-heading">
         <div class="panel-head">
-          <h2 id="auditor-heading">Deterministic Missing-Run &amp; Tamper Auditor</h2>
-          <span class="hint">Zero-key live verifier (same code shared via action bridge)</span>
+          <h2 id="auditor-heading" tabindex="-1">Audit the selected plan</h2>
+          <span class="hint">Simulations change only this view, not the locked plan.</span>
         </div>
 
         <div id="selected-protocol-meta" class="selected-meta"></div>
@@ -96,22 +109,22 @@
           <button type="button" id="btn-drop-r03" class="warn-btn">Simulate: Drop Run R03</button>
           <button type="button" id="btn-drop-and-shift" class="warn-btn">Simulate: Drop R03 + Shift R07</button>
           <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="registry-block2-hint">Simulate: Drop Entire Block 2</button>
-          <button type="button" id="btn-tamper-hash" class="ghost-btn">Flip 1 Byte in SHA-256</button>
+          <button type="button" id="btn-tamper-hash" class="ghost-btn">Simulate a changed commitment</button>
           <button type="button" id="btn-reset-audit" class="ghost-btn">Restore Intact</button>
         </div>
 
         <p id="registry-block2-hint" class="meta-sub" hidden>This protocol has no planned Block 2.</p>
-        <div id="audit-verdict-box" class="verdict-box" aria-live="polite"></div>
+        <div id="audit-verdict-box" class="verdict-box" aria-live="polite">Checking the selected plan.</div>
 
         <div class="table-wrap" tabindex="0" role="region" aria-label="Experimental run checklist">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Run</th>
-                <th>Coded Treatment</th>
-                <th>Block</th>
-                <th>Drop Test</th>
-                <th>Block Drift</th>
+                <th scope="col">Run</th>
+                <th scope="col">Coded Treatment</th>
+                <th scope="col">Block</th>
+                <th scope="col">Drop Test</th>
+                <th scope="col">Block Drift</th>
               </tr>
             </thead>
             <tbody id="audit-run-rows"></tbody>
@@ -127,6 +140,7 @@
             <button type="button" id="btn-gen-replication" class="secondary-btn">Generate Blinded CSV</button>
           </div>
         </div>
+        <p class="hint">The CSV contains a coded run order, not measurements.</p>
         <div id="replication-sheet-output" aria-live="polite"></div>
       </section>
     </div>

@@ -2,6 +2,7 @@
 // Exports App.page so HTML controls and site-actions.js share one state instance.
 
 import { BenchStore } from "./bench-store.js";
+import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue } from "./workspace-view.js";
 import { PRESET_CATALOG } from "./bench-presets.js";
 import { ActionBridgeClient } from "../runtime/action-transport.js";
 
@@ -10,6 +11,9 @@ class BenchPage {
     this.store = new BenchStore();
     this._lastDesignKey = "";
     this._lastAuditRecord = null;
+    this._pendingAuditApproval = null;
+    this._auditSequence = 0;
+    this._exportSequence = 0;
   }
 
   init() {
@@ -75,7 +79,7 @@ class BenchPage {
         block: r.block,
         status: r.status,
         origin: r.origin,
-        y: r.y,
+        measurementRecorded: r.status === "completed" && Number.isFinite(r.y),
         levels: r.actualLevels,
       })),
       anonymousAuditPreview: auditPreview,
@@ -145,16 +149,65 @@ class BenchPage {
     if (el) el.textContent = "";
   }
 
+  moveWorkspaceFocus(selector = "#bench-heading") {
+    const anchor = document.querySelector(selector);
+    if (anchor) {
+      anchor.focus({ preventScroll: true });
+      anchor.scrollIntoView({ block: "start" });
+    }
+  }
+
+  showWorkspaceFeedback(message = "") {
+    const target = document.querySelector("#workspace-feedback");
+    if (!target) return;
+    target.textContent = message;
+    target.hidden = !message;
+  }
+
+  showConsentHint(message = "") {
+    const target = document.querySelector("#bridge-consent-status");
+    if (!target) return;
+    target.textContent = message;
+    target.hidden = !message;
+  }
+
+  clearRunExport() {
+    const panel = document.querySelector("#run-export-panel");
+    const pre = document.querySelector("#rep-csv-box");
+    const link = document.querySelector("#run-export-download");
+    const trigger = document.querySelector("#btn-export-rep");
+    if (panel) panel.hidden = true;
+    if (pre) pre.textContent = "";
+    if (link) {
+      link.hidden = true;
+      link.removeAttribute("href");
+      link.removeAttribute("download");
+    }
+    trigger?.setAttribute("aria-expanded", "false");
+    this._exportSequence += 1;
+  }
+
   bindEvents() {
     if (typeof document === "undefined") return;
+
+    document.querySelector("#btn-guide-polymer")?.addEventListener("click", () => {
+      if (this.store.presetId !== "polymer_res4") this.store.loadPreset("polymer_res4");
+      this.render();
+      this.moveWorkspaceFocus();
+    });
 
     document.querySelector("#btn-sim-crisis")?.addEventListener("click", () => {
       this.store.simulateCrisis();
       this.render();
+      this.showWorkspaceFeedback("Simulation applied. Compare repairs to see what can be recovered.");
     });
 
     document.querySelector("#btn-drop-block2")?.addEventListener("click", () => {
-      if (this.store.simulatePlannedBlockLoss(2).ok) this.render();
+      if (this.store.simulatePlannedBlockLoss(2).ok) {
+        this.render();
+        this.showWorkspaceFeedback("Block 2 loss simulated. See the remaining rank, then open the repair options.");
+        if (document.activeElement === document.body) this.moveWorkspaceFocus();
+      }
     });
 
     document.querySelector("#btn-reset-repair-blocks")?.addEventListener("click", () => {
@@ -166,23 +219,45 @@ class BenchPage {
       const next = this.store.viewMode === "run_sheet" ? "repair_comparison" : "run_sheet";
       this.store.setViewMode(next);
       this.render();
+      this.moveWorkspaceFocus(next === "repair_comparison" ? "#repair-view-heading" : "#bench-heading");
     });
 
     document.querySelector("#btn-undo")?.addEventListener("click", () => {
-      this.store.undoLastChange();
+      const result = this.store.undoLastChange();
       this.render();
+      if (result.ok) {
+        this.showWorkspaceFeedback("Last change undone. The rank and measurements shown are from the restored state.");
+        if (document.querySelector("#btn-undo")?.disabled) this.moveWorkspaceFocus();
+      }
     });
 
     document.querySelector("#btn-export-rep")?.addEventListener("click", async () => {
-      const sheet = await this.store.exportReplicationSheet(`rep-${Date.now().toString(36)}`);
+      const panel = document.querySelector("#run-export-panel");
+      const status = document.querySelector("#run-export-status");
       const pre = document.querySelector("#rep-csv-box");
-      if (pre) {
-        const lines = ["BlindCode,RunID,Block," + sheet.factorCodes.join(",")];
-        for (const r of sheet.runs) {
-          lines.push([r.blindCode, r.runId, r.plannedBlock, ...sheet.factorCodes.map((c) => r.plannedLevels[c])].join(","));
-        }
-        pre.textContent = lines.join("\n");
-        pre.hidden = false;
+      const link = document.querySelector("#run-export-download");
+      const btn = document.querySelector("#btn-export-rep");
+      if (!panel || !status || !pre || !link || !btn) return;
+      const key = this.store.currentProtocolKey();
+      const seq = ++this._exportSequence;
+      btn.setAttribute("aria-expanded", "true");
+      panel.hidden = false;
+      link.hidden = true;
+      link.removeAttribute("href");
+      link.removeAttribute("download");
+      pre.textContent = "";
+      status.textContent = "Preparing a blinded schedule for the current design.";
+      try {
+        const sheet = await this.store.exportReplicationSheet("rep-" + Date.now().toString(36));
+        if (seq !== this._exportSequence || this.store.currentProtocolKey() !== key) return;
+        const csv = blindedCsv(sheet);
+        pre.textContent = csv;
+        status.textContent = sheet.protocolId + ": " + sheet.runs.length + " planned rows, no responses or private labels.";
+        link.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
+        link.download = sheet.protocolId + "-blinded-replication.csv";
+        link.hidden = false;
+      } catch {
+        if (seq === this._exportSequence) status.textContent = "Could not prepare the CSV. Try again from the current design.";
       }
     });
 
@@ -228,6 +303,7 @@ class BenchPage {
         factors: Number(form.elements.factors.value),
         fractionPower: Number(form.elements.fractionPower.value),
         blocks: Number(form.elements.blocks.value),
+        replicates: Number(form.elements.replicates.value),
         seed: form.elements.seed.value.trim() || undefined,
         privateLabels,
       });
@@ -280,21 +356,25 @@ class BenchPage {
       const staleBar = document.querySelector("#bridge-stale-bar");
       if (!card || !previewEl) return;
       if (staleBar) staleBar.hidden = true;
-      const summary = this.store.buildAnonymousAuditSummary();
-      if (!summary.isRegistered || !summary.protocolId || summary.protocolId === "UNREGISTERED") {
+      this.showConsentHint();
+      const target = document.querySelector("#registry-partner-link")?.href;
+      const approval = auditApprovalFor(this.store, target);
+      this._pendingAuditApproval = approval;
+      if (!approval) {
         card.hidden = true;
         this._lastAuditRecord = null;
         if (out) {
           out.hidden = false;
           out.className = "bridge-result bridge-alert";
-          out.textContent = "Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED).\nCustom or unsealed protocols are never audited against another experiment's ID. Seal a preregistration or load a registered preset with an exact matching Protocol ID on Origin B first.";
+          out.textContent = "No matching Registry protocol was sent. Open a registered preset or register the coded plan first.";
         }
         return;
       }
-      const regHref = document.querySelector("#registry-partner-link")?.href || "";
-      const regHost = regHref ? new URL(regHref).host : "Origin B";
-      previewEl.textContent = `Contact ${regHost} via ActionBridgeClient? Request (${summary.requestPreview.length}/140 chars): "${summary.requestPreview}". Zero API keys and zero local sly_data labels leave your browser.`;
+      const regHost = new URL(target).host;
+      previewEl.textContent = "Send this coded summary to " + regHost + "? " + approval.preview
+        + ". No outcomes, factor names, or private notes will be sent.";
       card.hidden = false;
+      document.querySelector("#btn-bridge-decline")?.focus();
     };
 
     document.querySelector("#btn-live-bridge-audit")?.addEventListener("click", openBridgeConsent);
@@ -306,7 +386,11 @@ class BenchPage {
       const staleBar = document.querySelector("#bridge-stale-bar");
       if (card) card.hidden = true;
       if (staleBar) staleBar.hidden = true;
+      this._pendingAuditApproval = null;
+      this._auditSequence += 1;
       this._lastAuditRecord = null;
+      this.showConsentHint();
+      document.querySelector("#btn-live-bridge-audit")?.focus();
       if (out) {
         out.hidden = false;
         out.className = "bridge-result";
@@ -321,39 +405,43 @@ class BenchPage {
       if (card) card.hidden = true;
       if (staleBar) staleBar.hidden = true;
       if (!out) return;
-      const summary = this.store.buildAnonymousAuditSummary();
-      if (!summary.isRegistered || !summary.protocolId || summary.protocolId === "UNREGISTERED") {
-        this._lastAuditRecord = null;
-        out.hidden = false;
-        out.className = "bridge-result bridge-alert";
-        out.textContent = "Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED). Origin B was not contacted.";
+      const regHref = document.querySelector("#registry-partner-link")?.href;
+      const approval = this._pendingAuditApproval;
+      this._pendingAuditApproval = null;
+      if (!isCurrentAuditApproval(approval, this.store, regHref)) {
+        this.showConsentHint("The bench changed since the preview. Nothing was sent; review a fresh request.");
+        document.querySelector("#btn-live-bridge-audit")?.focus();
         return;
       }
+      this.showConsentHint();
       out.hidden = false;
       out.className = "bridge-result";
-      out.textContent = "Connecting to Origin B hidden action bridge via MessageChannel…";
-      const regHref = document.querySelector("#registry-partner-link")?.href;
-      if (!regHref) {
-        out.textContent = "Origin B link is missing.";
-        return;
-      }
-      const bridgeUrl = new URL("bridge/action-bridge.html", regHref).href;
-      const protocolId = summary.protocolId;
-      const auditBenchVersion = this.store.benchVersion;
-      const auditDesignKey = this.store.currentProtocolKey();
+      out.textContent = "Checking the coded run summary against the Registry.";
+      out.focus();
+      const bridgeUrl = new URL("bridge/action-bridge.html", approval.target).href;
+      const protocolId = approval.protocolId;
+      const auditBenchVersion = approval.version;
+      const auditDesignKey = approval.designKey;
+      const seq = ++this._auditSequence;
       const client = new ActionBridgeClient(bridgeUrl, "FisherLab Protocol Registry");
       try {
         await client.connect(false);
+        if (seq !== this._auditSequence) return;
+        if (!isCurrentAuditApproval(approval, this.store, document.querySelector("#registry-partner-link")?.href)) {
+          out.textContent = "The bench changed before sending. Request a fresh audit; no run summary was sent.";
+          return;
+        }
         const res = await client.request("execute", {
           name: "audit_execution",
           args: {
             protocolId,
-            droppedRunIds: summary.droppedRunIds,
-            shiftedRuns: summary.shiftedRuns,
+            droppedRunIds: approval.dropped,
+            shiftedRuns: approval.shifted,
           },
-          requestId: `bench-audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          requestId: "bench-audit-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
           slyData: {},
         });
+        if (seq !== this._auditSequence) return;
         if (!res.ok) {
           const text = `[Origin B Live Bridge Response — ${new URL(regHref).origin}]\nVerdict: ${res.verdict || "PROTOCOL_NOT_FOUND"}\n${res.reason || "Protocol ID was not found in the independent registry."}\n(Fail-closed: Origin B never substitutes another protocol.)`;
           this._lastAuditRecord = {
@@ -388,10 +476,11 @@ class BenchPage {
           text,
         };
         this.renderAuditResult();
-      } catch (error) {
+      } catch {
+        if (seq !== this._auditSequence) return;
         this._lastAuditRecord = null;
         out.className = "bridge-result bridge-alert";
-        out.textContent = `Cross-origin bridge call failed (${bridgeUrl}): ${error.message}`;
+        out.textContent = "The Registry did not return an audit. Nothing was changed. Retry when the Registry is available.";
       } finally {
         client.dispose();
       }
@@ -405,7 +494,7 @@ class BenchPage {
           box.value = chip.dataset.prompt || chip.textContent;
           box.dispatchEvent(new Event("input", { bubbles: true }));
           box.focus();
-          box.scrollIntoView({ behavior: "smooth", block: "center" });
+          box.scrollIntoView({ block: "center" });
         }
       });
     }
@@ -419,8 +508,18 @@ class BenchPage {
     const designKey = this.store.currentProtocolKey();
     const designChanged = designKey !== this._lastDesignKey;
     this._lastDesignKey = designKey;
+    const consentTrigger = document.querySelector("#registry-partner-link")?.href;
+    if (this._pendingAuditApproval && !isCurrentAuditApproval(this._pendingAuditApproval, this.store, consentTrigger)) {
+      this._pendingAuditApproval = null;
+      const consent = document.querySelector("#bridge-consent-card");
+      if (consent) consent.hidden = true;
+      this.showConsentHint("The bench changed since the preview. Nothing was sent.");
+    }
+    this.showWorkspaceFeedback();
 
     if (designChanged) {
+      this._auditSequence += 1;
+      this.clearRunExport();
       this._lastAuditRecord = null;
       const card = document.querySelector("#bridge-consent-card");
       const out = document.querySelector("#bridge-audit-result");
@@ -439,6 +538,17 @@ class BenchPage {
     const canLoseBlock2 = this.store.plannedBlockLossTargets(2).length > 0;
     if (block2Button) block2Button.disabled = !canLoseBlock2;
     if (block2Hint) block2Hint.hidden = canLoseBlock2;
+    const workspaceStep = document.querySelector("#workspace-step");
+    if (workspaceStep) workspaceStep.textContent = this.store.viewMode === "repair_comparison"
+      ? "Compare how many runs each option needs and what it can recover."
+      : (this.store.presetId === "polymer_res4" && canLoseBlock2 && !diag.spoiledRunIds.length
+        ? "Try losing all of Block 2, then compare the repair options."
+        : "Edit a run, try a simulation, or compare the repair options.");
+    const workspaceRank = document.querySelector("#workspace-rank");
+    if (workspaceRank) {
+      workspaceRank.textContent = "Locked design: " + diag.current.rank + "/" + diag.current.requiredRank
+        + " terms estimable. " + diag.measuredCount + " measured responses.";
+    }
     this.renderKpiStrip(diag);
     this.renderDecisionBanner(diag);
     this.renderWorkspaceMode(diag);
@@ -510,6 +620,7 @@ class BenchPage {
 
     const toggleBtn = document.querySelector("#btn-toggle-view");
     if (toggleBtn) {
+      toggleBtn.setAttribute("aria-expanded", String(this.store.viewMode === "repair_comparison"));
       toggleBtn.textContent = this.store.viewMode === "run_sheet"
         ? "Switch to Repair Comparison Table"
         : "Back to Run-Sheet Bench";
@@ -565,50 +676,53 @@ class BenchPage {
     if (!banner) return;
 
     const ds = diag.decisionSummary;
+    const detailsWasOpen = banner.querySelector("details")?.open ?? false;
+    banner.replaceChildren();
     if (!diag.needsRepair && !ds.plannedRescueNotice) {
       banner.hidden = true;
-      banner.replaceChildren();
       return;
     }
-
     banner.hidden = false;
-    banner.replaceChildren();
+    banner.classList.toggle("damage-rank-lost", !diag.current.fullRank);
 
-    const termsText = diag.affectedTerms.length
-      ? diag.affectedTerms.map((t) => `${t.term}${t.unestimable ? " (RANK LOST)" : ` (VIF ${t.vif ?? "∞"})`}`).join(", ")
-      : "none";
+    const title = document.createElement("p");
+    title.className = "decision-headline";
+    title.textContent = diag.current.rank + " of " + diag.current.requiredRank + " locked model terms are estimable in the current design.";
+    const status = document.createElement("p");
+    const runsLost = diag.spoiledRunIds.length;
+    const runList = diag.spoiledRunIds.length > 6
+      ? diag.spoiledRunIds.slice(0, 6).join(", ") + " and " + (runsLost - 6) + " more"
+      : diag.spoiledRunIds.join(", ");
+    const changes = [];
+    if (runsLost) changes.push("Lost runs: " + runList + ".");
+    if (diag.shiftedBlockRunIds.length) changes.push(diag.shiftedBlockRunIds.length + " shifted block.");
+    if (diag.offTargetRunIds.length) changes.push(diag.offTargetRunIds.length + " ran off target.");
+    if (ds.plannedRescueNotice) changes.push("Proposed rescue rows remain unmeasured.");
+    else if (!diag.current.fullRank) changes.push("Compare repairs before interpreting results.");
+    else if (diag.severity === "confounded") changes.push("Interpret effects carefully; some terms are now entangled.");
+    status.textContent = changes.join(" ");
+    banner.append(title, status);
 
-    const addLine = (label, text, cls = "") => {
-      const p = document.createElement("div");
-      p.className = `decision-line ${cls}`.trim();
-      const strong = document.createElement("strong");
-      strong.textContent = `${label}: `;
-      p.append(strong, document.createTextNode(text));
-      banner.append(p);
-    };
+    const technical = document.createElement("details");
+    technical.open = detailsWasOpen;
+    const summary = document.createElement("summary");
+    summary.textContent = "Technical diagnosis";
+    technical.append(summary);
 
-    addLine("What changed", ds.whatWentWrong);
-    addLine("What you can still conclude", ds.whatCanBeConcluded);
-    if (diag.current.linearDependencies?.length) {
-      addLine(
-        "Inseparable linear pairs",
-        diag.current.linearDependencies.map((d) => d.relation).join(" ; "),
-      );
+    for (const line of [ds.whatCanBeConcluded, ds.plannedRescueNotice]) {
+      if (!line) continue;
+      const p = document.createElement("p");
+      p.textContent = line;
+      technical.append(p);
     }
-    if (diag.expandedBlockModel) {
-      const em = diag.expandedBlockModel;
-      addLine(
-        `Separate expanded ${em.requiredRank}-column model`,
-        `Blocks [${em.modelBlocks.join(", ")}]: Rank ${em.rank}/${em.requiredRank}, D-eff ${em.fullRank ? `${em.dEfficiency}%` : "N/A"} (different model — NOT comparable to locked ${diag.baseline.requiredRank}-column baseline).`,
-      );
-    }
-    addLine(
-      "Affected terms (live locked model)",
-      `${termsText} · Max VIF: ${diag.current.infiniteVif ? "∞" : (diag.current.maxVif ?? "—")} · Max block |cos|: ${diag.current.maxBlockConfounding}`,
-    );
-    if (ds.plannedRescueNotice) {
-      addLine("Planned vs. Measured", ds.plannedRescueNotice, "decision-planned");
-    }
+    const affected = document.createElement("p");
+    affected.textContent = "Affected terms: " + (diag.affectedTerms
+      .map((t) => t.term + (t.unestimable ? " (not estimable)" : " (VIF " + (t.vif ?? "unavailable") + ")"))
+      .join(", ") || "none")
+      + ". Max VIF: " + (diag.current.infiniteVif ? "unbounded" : (diag.current.maxVif ?? "unavailable"))
+      + ". Max block column cosine: " + diag.current.maxBlockConfounding + ".";
+    technical.append(affected);
+    banner.append(technical);
   }
 
   renderWorkspaceMode(diag) {
@@ -637,6 +751,7 @@ class BenchPage {
     const hr = document.createElement("tr");
     for (const h of ["Run", "Blind", "Block", ...codes, this.store.responseLabel, "Status", "Quick Action"]) {
       const th = document.createElement("th");
+      th.scope = "col";
       th.textContent = h;
       if (this.store.privateFactorMap[h]) {
         th.title = `Local sly_data: ${this.store.privateFactorMap[h].name} (${this.store.privateFactorMap[h].low} / ${this.store.privateFactorMap[h].high})`;
@@ -664,7 +779,7 @@ class BenchPage {
       const blkSel = document.createElement("select");
       blkSel.className = "cell-select";
       blkSel.setAttribute("aria-label", `Block for ${r.runId}`);
-      for (let b = 1; b <= 4; b += 1) {
+      for (let b = 1; b <= 6; b += 1) {
         const opt = document.createElement("option");
         opt.value = String(b);
         opt.textContent = `B${b}`;
@@ -690,13 +805,23 @@ class BenchPage {
       const tdY = document.createElement("td");
       const yInput = document.createElement("input");
       yInput.type = "number";
-      yInput.step = "0.01";
+      yInput.step = "any";
       yInput.className = "cell-input";
       yInput.setAttribute("aria-label", `Measurement y for ${r.runId}`);
       yInput.value = r.y === null || r.y === undefined ? "" : String(r.y);
+      const preserveInvalid = () => {
+        const input = numberFieldValue(yInput);
+        if (!input.ok) {
+          yInput.value = Number.isFinite(r.y) ? String(r.y) : "";
+          this.showWorkspaceFeedback("Enter a valid number for " + r.runId + ". The previous measurement was kept.");
+        }
+        return input;
+      };
+      yInput.addEventListener("blur", () => { if (yInput.validity.badInput) preserveInvalid(); });
       yInput.addEventListener("change", () => {
-        const parsed = yInput.value.trim() === "" ? null : Number(yInput.value);
-        this.store.markRunEvent({ runId: r.runId, y: parsed });
+        const parsed = preserveInvalid();
+        if (!parsed.ok) return;
+        this.store.markRunEvent({ runId: r.runId, y: parsed.value });
         this.render();
       });
       tdY.append(yInput);
@@ -729,6 +854,17 @@ class BenchPage {
   }
 
   renderRepairComparison(proposal) {
+    const orderedStrategies = proposal.strategies.slice().sort((a, b) =>
+      Number(b.restoresFullRank) - Number(a.restoresFullRank)
+      || a.runsToAdd - b.runsToAdd || b.dEfficiencyAfter - a.dEfficiencyAfter);
+    const scope = document.querySelector("#repair-scope-hint");
+    if (scope) {
+      const blocks = proposal.searchScope.repairBlocks;
+      scope.textContent = blocks.length
+        ? ((proposal.searchScope.availabilityAssumed && blocks.length > 1) ? "Assumes these blocks can be revisited: " : "Scheduled in block" + (blocks.length > 1 ? "s " : " "))
+          + blocks.join(", ") + "."
+        : "No repair blocks are marked available.";
+    }
     const blockDetails = document.querySelector("#repair-scope-details");
     const blockOptions = document.querySelector("#repair-block-options");
     if (blockDetails && blockOptions) {
@@ -760,6 +896,63 @@ class BenchPage {
       tradeoffEl.hidden = !proposal.honestTradeoff;
     }
 
+    const summary = document.querySelector("#repair-option-summary");
+    if (summary) {
+      summary.replaceChildren();
+      const viable = orderedStrategies.filter((s) => s.restoresFullRank);
+      const minimum = Math.min(...viable.map((s) => s.runsToAdd));
+      const highest = Math.max(...viable.map((s) => s.dEfficiencyAfter));
+      const fewest = viable.filter((s) => s.runsToAdd === minimum);
+      if (!orderedStrategies.length) {
+        const fallback = document.createElement("p");
+        fallback.className = "hint";
+        fallback.textContent = "No rescue schedule is available for this design and block selection.";
+        summary.append(fallback);
+      }
+      for (const strategy of orderedStrategies) {
+        const card = document.createElement("article");
+        card.className = "repair-option";
+        const label = document.createElement("p");
+        label.className = "option-label";
+        const tags = [];
+        if (strategy.restoresFullRank && fewest.length < viable.length && strategy.runsToAdd === minimum) tags.push("Fewest planned runs");
+        if (strategy.restoresFullRank && viable.length > 1 && strategy.dEfficiencyAfter === highest
+          && viable.some((s) => s.dEfficiencyAfter < highest)) tags.push("Highest projected D-efficiency");
+        if (!strategy.restoresFullRank) tags.push("Rank not restored");
+        label.textContent = tags.join(" / ") || "Compared option";
+        const heading = document.createElement("h4");
+        heading.textContent = strategy.name;
+        const metric = document.createElement("p");
+        metric.className = "option-metric";
+        metric.textContent = "+" + strategy.runsToAdd + " planned";
+        const note = document.createElement("p");
+        note.className = "hint";
+        note.textContent = strategy.restoresFullRank
+          ? "Full rank; " + strategy.dEfficiencyAfter + "% projected D-efficiency"
+          : "Still rank-deficient; no comparable D-efficiency";
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.className = strategy.restoresFullRank && strategy.runsToAdd === minimum ? "primary-btn" : "ghost-btn";
+        apply.disabled = !strategy.restoresFullRank;
+        apply.textContent = strategy.restoresFullRank
+          ? "Apply +" + strategy.runsToAdd + " planned runs"
+          : "Cannot restore rank";
+        apply.setAttribute("aria-label", strategy.restoresFullRank
+          ? "Apply +" + strategy.runsToAdd + " planned runs: " + strategy.name
+          : strategy.name + " cannot restore rank");
+        apply.addEventListener("click", () => {
+          const result = this.store.applyRepair({ strategyId: strategy.id });
+          this.render();
+          this.showWorkspaceFeedback(result.ok
+            ? result.runsAdded + " planned runs added. Record their outcomes before treating them as measured. Undo is available."
+            : result.reason);
+          this.moveWorkspaceFocus();
+        });
+        card.append(label, heading, metric, note, apply);
+        summary.append(card);
+      }
+    }
+
     const container = document.querySelector("#repair-compare-grid");
     if (!container) return;
     container.replaceChildren();
@@ -779,10 +972,10 @@ class BenchPage {
     thCurrent.textContent = expanded ? "Current Damaged Bench (expanded model)" : "Current Damaged Bench";
     hRow.append(thCurrent);
 
-    for (const s of proposal.strategies) {
+    for (const s of orderedStrategies) {
       const th = document.createElement("th");
-      th.className = s.recommended ? "col-recommended" : "";
-      th.textContent = s.name + (s.recommended ? " ★ Recommended" : "");
+      th.scope = "col";
+      th.textContent = s.name;
       hRow.append(th);
     }
     thead.append(hRow);
@@ -790,17 +983,17 @@ class BenchPage {
     const tbody = document.createElement("tbody");
     const cur = basis.current;
     const rows = [
-      ["Additional Runs Needed (Planned, y Pending)", "0", ...proposal.strategies.map((s) => `+${s.runsToAdd} planned (Total ${s.totalRunsAfter})`)],
-      [expanded ? "Full Rank Estimable (Expanded Model)" : "Full Rank Estimable (Locked Model)", cur.fullRank ? `Yes (${cur.rank}/${cur.requiredRank})` : `NO (${cur.rank}/${cur.requiredRank} LOST)`, ...proposal.strategies.map((s) => (s.restoresFullRank ? (cur.fullRank ? "Yes (Maintained)" : "Yes (Restored)") : "No"))],
-      ["Projected D-Efficiency (%)", cur.fullRank ? `${cur.dEfficiency}%` : "N/A (Rank Lost)", ...proposal.strategies.map((s) => (s.restoresFullRank ? `${s.dEfficiencyAfter}%` : "N/A (Rank Lost)"))],
-      ["Projected Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...proposal.strategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
-      ["Projected Max Block Column |cos|", String(cur.maxBlockConfounding ?? 0), ...proposal.strategies.map((s) => String(s.maxBlockConfoundingAfter ?? 0))],
-      ["Projected Max Primary Column |cos|", String(cur.maxPrimaryCorr), ...proposal.strategies.map((s) => String(s.maxPrimaryCorrAfter))],
-      ["Projected Max 2FI Alias Leakage", cur.fullRank ? String(cur.maxMainAlias ?? "∞") : "Undefined (Rank Lost)", ...proposal.strategies.map((s) => (s.restoresFullRank ? String(s.maxMainAliasAfter ?? "∞") : "Undefined"))],
+      ["Additional Runs Needed (Planned, y Pending)", "0", ...orderedStrategies.map((s) => `+${s.runsToAdd} planned (Total ${s.totalRunsAfter})`)],
+      [expanded ? "Full Rank Estimable (Expanded Model)" : "Full Rank Estimable (Locked Model)", cur.fullRank ? `Yes (${cur.rank}/${cur.requiredRank})` : `NO (${cur.rank}/${cur.requiredRank} LOST)`, ...orderedStrategies.map((s) => (s.restoresFullRank ? (cur.fullRank ? "Yes (Maintained)" : "Yes (Restored)") : "No"))],
+      ["Projected D-Efficiency (%)", cur.fullRank ? `${cur.dEfficiency}%` : "N/A (Rank Lost)", ...orderedStrategies.map((s) => (s.restoresFullRank ? `${s.dEfficiencyAfter}%` : "N/A (Rank Lost)"))],
+      ["Projected Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...orderedStrategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
+      ["Projected Max Block Column |cos|", String(cur.maxBlockConfounding ?? 0), ...orderedStrategies.map((s) => String(s.maxBlockConfoundingAfter ?? 0))],
+      ["Projected Max Primary Column |cos|", String(cur.maxPrimaryCorr), ...orderedStrategies.map((s) => String(s.maxPrimaryCorrAfter))],
+      ["Projected Max 2FI Alias Leakage", cur.fullRank ? String(cur.maxMainAlias ?? "∞") : "Undefined (Rank Lost)", ...orderedStrategies.map((s) => (s.restoresFullRank ? String(s.maxMainAliasAfter ?? "∞") : "Undefined"))],
       [
         "Exact Rescue Combinations",
         "No rescue runs appended",
-        ...proposal.strategies.map((s) =>
+        ...orderedStrategies.map((s) =>
           s.addedRuns
             .map((r) => `B${r.block}: ` + this.store.plan.factorCodes.map((c) => `${c}${r.plannedLevels[c] > 0 ? "+" : "-"}`).join(""))
             .join(" ; "),
@@ -812,41 +1005,13 @@ class BenchPage {
       const tr = document.createElement("tr");
       r.forEach((cell, idx) => {
         const td = document.createElement(idx === 0 ? "th" : "td");
+        if (idx === 0) td.scope = "row";
         td.textContent = cell;
         if (idx > 0) td.className = "mono";
         tr.append(td);
       });
       tbody.append(tr);
     }
-
-    // Action row with 1-click apply
-    const actRow = document.createElement("tr");
-    const tdLabel = document.createElement("th");
-    tdLabel.textContent = "Action";
-    actRow.append(tdLabel);
-    const tdNone = document.createElement("td");
-    tdNone.textContent = "Keep damaged";
-    actRow.append(tdNone);
-
-    for (const s of proposal.strategies) {
-      const td = document.createElement("td");
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = s.recommended ? "primary-btn" : "secondary-btn";
-      if (!s.restoresFullRank) {
-        btn.disabled = true;
-        btn.textContent = "Cannot restore rank";
-      } else {
-        btn.textContent = `Apply +${s.runsToAdd} Planned Rescue Run(s)`;
-        btn.addEventListener("click", () => {
-          this.store.applyRepair({ strategyId: s.id });
-          this.render();
-        });
-      }
-      td.append(btn);
-      actRow.append(td);
-    }
-    tbody.append(actRow);
 
     table.append(thead, tbody);
     container.append(table);
@@ -1002,6 +1167,7 @@ class BenchPage {
     const hr = document.createElement("tr");
     for (const h of ["Term", "Effect", "SS", "F", "p-value"]) {
       const th = document.createElement("th");
+      th.scope = "col";
       th.textContent = h;
       hr.append(th);
     }
@@ -1026,7 +1192,13 @@ class BenchPage {
       tbody.append(tr);
     }
     tbl.append(thead, tbody);
-    box.append(tbl);
+    const tableRegion = document.createElement("div");
+    tableRegion.className = "table-wrap analysis-table-region";
+    tableRegion.tabIndex = 0;
+    tableRegion.setAttribute("role", "region");
+    tableRegion.setAttribute("aria-label", "ANOVA effects and inference");
+    tableRegion.append(tbl);
+    box.append(tableRegion);
 
     if (res.flaggedOutliers?.length) {
       const alert = document.createElement("div");
@@ -1078,6 +1250,7 @@ class BenchPage {
     const hr = document.createElement("tr");
     for (const h of ["Blind", "Run", "Blk", ...sheet.factorCodes, "Lab B y"]) {
       const th = document.createElement("th");
+      th.scope = "col";
       th.textContent = h;
       hr.append(th);
     }
@@ -1095,12 +1268,25 @@ class BenchPage {
       const tdY = document.createElement("td");
       const inp = document.createElement("input");
       inp.type = "number";
-      inp.step = "0.01";
+      inp.step = "any";
       inp.className = "cell-input";
       inp.value = r.y === null || r.y === undefined ? "" : String(r.y);
       inp.setAttribute("aria-label", `Replication outcome for ${r.blindCode}`);
+      const preserveInvalid = () => {
+        const input = numberFieldValue(inp);
+        const notice = document.querySelector("#replication-entry-status");
+        if (notice) notice.textContent = "";
+        if (!input.ok) {
+          inp.value = Number.isFinite(r.y) ? String(r.y) : "";
+          if (notice) notice.textContent = "Enter a valid Lab B measurement. The previous value was kept.";
+        }
+        return input;
+      };
+      inp.addEventListener("blur", () => { if (inp.validity.badInput) preserveInvalid(); });
       inp.addEventListener("change", () => {
-        this.store.updateReplicationOutcome(r.runId, inp.value.trim() === "" ? null : Number(inp.value));
+        const parsed = preserveInvalid();
+        if (!parsed.ok) return;
+        this.store.updateReplicationOutcome(r.runId, parsed.value);
         this.renderReplicationPanel();
       });
       tdY.append(inp);

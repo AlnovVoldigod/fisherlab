@@ -2,7 +2,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BenchStore } from "../js/bench-store.js";
+import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue } from "../js/workspace-view.js";
 import { registerActions as registerBridge } from "../bridge/bridge-actions.js";
+
+test("Audit consent is tied to the exact target and bench revision shown", () => {
+  const store = new BenchStore();
+  store.loadPreset("polymer_res4");
+  const registry = "https://fisherlab-registry.pages.dev/";
+  const before = auditApprovalFor(store, registry);
+  assert.equal(isCurrentAuditApproval(before, store, registry), true);
+  assert.equal(isCurrentAuditApproval(before, store, "https://other.example/"), false);
+  assert.deepEqual(before.dropped, []);
+  store.simulatePlannedBlockLoss(2);
+  assert.equal(isCurrentAuditApproval(before, store, registry), false);
+  assert.deepEqual(before.dropped, []);
+  const after = auditApprovalFor(store, registry);
+  assert.deepEqual(after.dropped, ["R05", "R06", "R07", "R08"]);
+  assert.match(after.preview, /FL-POLYMER-2026.*R05/);
+  assert.equal(after.shifted.length, 0);
+  assert.ok(Object.isFrozen(after.dropped));
+});
+
+test("Assistant and seal validation return no private factor label or hypothesis values", () => {
+  const store = new BenchStore();
+  const privateName = "Private Polymer Batch Label";
+  const privateNote = "Private control measurement notes";
+  store.updatePrivateFactor("A", privateName, privateNote);
+  const audit = store.buildAnonymousAuditSummary();
+  assert.deepEqual(audit.privateFieldsStripped, ["A", "B", "C", "privateHypothesis"]);
+  assert.ok(!JSON.stringify(audit).includes(privateName));
+  assert.ok(!JSON.stringify(audit).includes(privateNote));
+  for (const secret of [privateName, privateNote]) {
+    const denied = store.checkSealPreregistration({
+      protocolId: "FL-PUBLIC", publicTitle: secret, expectedVersion: store.benchVersion,
+    });
+    assert.equal(denied.ok, false);
+    assert.ok(!JSON.stringify(denied).includes(secret));
+  }
+});
+
+test("Blinded schedule export omits response values and private labels", async () => {
+  const store = new BenchStore();
+  store.updatePrivateFactor("A", "Local private factor," + String.fromCharCode(10) + "not for export");
+  const sheet = await store.exportReplicationSheet("ui-test");
+  const csv = blindedCsv(sheet);
+  assert.match(csv, /^BlindCode,RunID,Block,A,B,C\n/);
+  assert.equal(csv.trim().split("\n").length, store.plan.runs.length + 1);
+  assert.doesNotMatch(csv, /Local private|not for export|21\.6|hypothesis/i);
+});
+
+test("Invalid empty native number input is not treated as a deliberate measurement clear", () => {
+  assert.deepEqual(numberFieldValue({ value: "", validity: { badInput: true } }), { ok: false });
+  assert.deepEqual(numberFieldValue({ value: "", validity: { badInput: false } }), { ok: true, value: null });
+  assert.deepEqual(numberFieldValue({ value: "0" }), { ok: true, value: 0 });
+  assert.deepEqual(numberFieldValue({ value: "11.234" }), { ok: true, value: 11.234 });
+  assert.deepEqual(numberFieldValue({ value: "Infinity" }), { ok: false });
+});
 
 test("BenchStore loads all 5 presets, diagnoses crisis, reports honest parity, applies rescue, and restores exact VIFs on Undo", () => {
   const store = new BenchStore();
