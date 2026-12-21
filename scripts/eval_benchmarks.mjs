@@ -155,7 +155,7 @@ for (const r of repairSpecs) {
       && d.expandedBlockModel?.requiredRank === 6
       && aud.modelStatus === "UNPLANNED_BLOCK_MODEL_SHIFT"
       && aud.statisticalImpact.requiredRank === 5 && aud.statisticalImpact.dEfficiencyComparable === false;
-    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, detail: `locked ${d.current.rank}/${d.current.requiredRank} (comparable=${d.current.dEfficiencyComparable}), expanded ${d.expandedBlockModel?.rank}/${d.expandedBlockModel?.requiredRank} (${d.expandedBlockModel?.dEfficiency}%), audit=${aud.modelStatus}` });
     continue;
   }
   if (r.ordinaryTestCheck) {
@@ -165,7 +165,7 @@ for (const r of repairSpecs) {
     const ex = propOrd.strategies.find((x) => x.id === "exact_rerun");
     const dp = propOrd.strategies.find((x) => x.id === "d_optimal_rescue");
     const pass = propOrd.recommendedId === "exact_rerun" && ex.runsToAdd === 1 && dp.runsToAdd === 1 && ex.dEfficiencyAfter === dp.dEfficiencyAfter;
-    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, detail: `rec=${propOrd.recommendedId}, Exact +${ex.runsToAdd} (${ex.dEfficiencyAfter}%, VIF ${ex.maxVifAfter}) vs Comp +${dp.runsToAdd} (${dp.dEfficiencyAfter}%, VIF ${dp.maxVifAfter})` });
     continue;
   }
   if (r.fourBlockGenCheck) {
@@ -174,7 +174,7 @@ for (const r of repairSpecs) {
     let impossibleRefused = false;
     try { generateFactorialPlan({ factors: 2, fractionPower: 0, blocks: 4, replicates: 1 }); } catch { impossibleRefused = true; }
     const pass = d4.current.rank === 7 && d4.current.requiredRank === 7 && d4.current.fullRank && impossibleRefused;
-    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, detail: `2^3 4-blk rank=${d4.current.rank}/${d4.current.requiredRank}, impossible 2^2 4-blk refused=${impossibleRefused}` });
     continue;
   }
   if (r.edgeParityCheck) {
@@ -199,7 +199,7 @@ for (const r of repairSpecs) {
     const pass = propAll.recommendedId === null
       && rels.includes("A = B") && rels.includes("Block(2 vs 1) = C")
       && dPY.measuredCount === 7 && aPY.completedCount === 7;
-    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, detail: `allLost rec=${propAll.recommendedId}, pairs=[${rels.join("; ")}], measured=${dPY.measuredCount}===anova=${aPY.completedCount}` });
     continue;
   }
   if (r.undoCheck) {
@@ -313,8 +313,11 @@ if (asJson) {
   console.log(`  C) Partial-repair & Undo/VIF suite:  ${summary.repairCasesPassed}`);
   console.log("\n--- Repair Trade-off Breakdown (Exact vs. Minimum D-Optimal) ---");
   for (const r of results.repair) {
-    if (r.undo1VifMatch !== undefined) {
-      console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label} (Undo1 VIF exact match: ${r.undo1VifMatch}, Undo2 clean: ${r.undo2Clean})`);
+    if (r.detail) {
+      console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label}`);
+      console.log(`         ${r.detail}`);
+    } else if (r.undo1VifMatch !== undefined) {
+      console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label} (Undo1 VIF exact match: ${r.undo1VifMatch}, Undo2 clean: ${r.undo2Clean}, Rep cleared: ${r.repClearedOnSwitch})`);
     } else {
       console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label}`);
       console.log(`         Damaged: Rank ${r.damagedRank}, D-eff ${r.damagedDeff}% | Exact: ${r.exactSummary} | D-Opt: ${r.dOptSummary}`);
