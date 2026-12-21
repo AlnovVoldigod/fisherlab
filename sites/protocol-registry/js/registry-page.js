@@ -1,0 +1,398 @@
+// Page controller for FisherLab Protocol Registry (Origin B).
+// Exports App.page so both the HTML controls and site-actions.js share one state object.
+
+import { RegistryStore } from "./registry-store.js";
+
+class RegistryPage {
+  constructor() {
+    this.store = new RegistryStore();
+    this.selectedProtocolId = "FL-COFFEE-2026";
+    this.droppedIds = new Set();
+    this.shiftedBlocks = new Map();
+    this.tamperByte = false;
+    this.lastReplicationSheet = null;
+  }
+
+  async init() {
+    await this.store.ensureReady();
+    this.bindEvents();
+    this.render();
+    await this.runSelectedAudit();
+  }
+
+  getPageFacts() {
+    const doc = typeof document !== "undefined" ? document : null;
+    const benchLink = doc?.querySelector("#bench-partner-link")?.href || "";
+    const policyText = doc?.querySelector("#registry-policy")?.textContent.trim()
+      || "Stores anonymous coded design matrices and SHA-256 commitments only. Never stores personal names, reagent formulas, or raw experimental hypotheses.";
+    return {
+      siteName: "FisherLab Protocol Registry",
+      benchLink,
+      policyText,
+      today: new Date().toISOString().slice(0, 10),
+    };
+  }
+
+  getState() {
+    const listed = this.store.listProtocols();
+    return {
+      ...listed,
+      selectedProtocolId: this.selectedProtocolId,
+      lastAudit: this.store.lastAudit,
+      lastLockReceipt: this.store.lastLockReceipt,
+      pageFacts: this.getPageFacts(),
+    };
+  }
+
+  getProtocol(protocolId) {
+    return this.store.getProtocol(protocolId);
+  }
+
+  async auditExecution(args) {
+    const result = await this.store.auditExecution(args);
+    if (result.ok && args.protocolId) {
+      this.selectedProtocolId = String(args.protocolId).trim();
+    }
+    this.renderAuditOutput(result);
+    return result;
+  }
+
+  compareReplication(args) {
+    return this.store.compareReplication(args);
+  }
+
+  checkLockProtocol(args) {
+    return this.store.checkLockProtocol(args);
+  }
+
+  async lockProtocol(args) {
+    const res = await this.store.lockProtocol(args);
+    if (res.ok) {
+      this.selectedProtocolId = res.protocolId;
+      this.droppedIds.clear();
+      this.shiftedBlocks.clear();
+      this.tamperByte = false;
+      this.clearLockError();
+      this.render();
+      this.renderLockReceipt(res);
+    }
+    return res;
+  }
+
+  clearLockError() {
+    const el = document.querySelector("#lock-error");
+    if (el) el.textContent = "";
+  }
+
+  bindEvents() {
+    if (typeof document === "undefined") return;
+
+    document.querySelector("#btn-drop-r03")?.addEventListener("click", async () => {
+      this.droppedIds.clear();
+      this.shiftedBlocks.clear();
+      this.tamperByte = false;
+      const proto = this.store.getProtocol(this.selectedProtocolId);
+      if (proto.ok && proto.protocol.plannedRuns.length >= 3) {
+        this.droppedIds.add(proto.protocol.plannedRuns[2].runId);
+      }
+      this.renderRunChecklist();
+      await this.runSelectedAudit();
+    });
+
+    document.querySelector("#btn-drop-and-shift")?.addEventListener("click", async () => {
+      this.droppedIds.clear();
+      this.shiftedBlocks.clear();
+      this.tamperByte = false;
+      const proto = this.store.getProtocol(this.selectedProtocolId);
+      if (proto.ok && proto.protocol.plannedRuns.length >= 7) {
+        this.droppedIds.add(proto.protocol.plannedRuns[2].runId);
+        const r7 = proto.protocol.plannedRuns[6];
+        this.shiftedBlocks.set(r7.runId, r7.plannedBlock === 1 ? 2 : 1);
+      }
+      this.renderRunChecklist();
+      await this.runSelectedAudit();
+    });
+
+    document.querySelector("#btn-tamper-hash")?.addEventListener("click", async () => {
+      this.tamperByte = !this.tamperByte;
+      this.renderRunChecklist();
+      await this.runSelectedAudit();
+    });
+
+    document.querySelector("#btn-reset-audit")?.addEventListener("click", async () => {
+      this.droppedIds.clear();
+      this.shiftedBlocks.clear();
+      this.tamperByte = false;
+      this.renderRunChecklist();
+      await this.runSelectedAudit();
+    });
+
+    document.querySelector("#btn-gen-replication")?.addEventListener("click", () => {
+      const seedInput = document.querySelector("#rep-seed-input");
+      const seed = seedInput?.value.trim() || `lab-b-${Date.now().toString(36)}`;
+      const sheet = this.store.buildReplicationSheet(this.selectedProtocolId, seed);
+      if (sheet.ok) {
+        this.lastReplicationSheet = sheet;
+        this.renderReplicationSheet(sheet);
+      }
+    });
+
+    document.querySelector("#lock-form")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const errEl = document.querySelector("#lock-error");
+      if (errEl) errEl.textContent = "";
+      const payload = {
+        protocolId: form.elements.protocolId.value.trim().toUpperCase(),
+        title: form.elements.title.value.trim(),
+        domainTag: form.elements.domainTag.value.trim() || "custom-experiment",
+        factors: Number(form.elements.factors.value),
+        fractionPower: Number(form.elements.fractionPower.value),
+        blocks: Number(form.elements.blocks.value),
+        seed: form.elements.seed.value.trim() || undefined,
+        expectedVersion: this.store.version,
+      };
+      const check = this.checkLockProtocol(payload);
+      if (!check.ok) {
+        if (errEl) errEl.textContent = check.reason;
+        return;
+      }
+      const res = await this.lockProtocol(payload);
+      if (!res.ok) {
+        if (errEl) errEl.textContent = res.reason;
+      } else {
+        form.reset();
+      }
+    });
+  }
+
+  async runSelectedAudit() {
+    const protoRes = this.store.getProtocol(this.selectedProtocolId);
+    if (!protoRes.ok) return;
+    const proto = protoRes.protocol;
+    let reportedSha256 = proto.commitmentSha256;
+    if (this.tamperByte) {
+      const flippedChar = reportedSha256.endsWith("0") ? "1" : "0";
+      reportedSha256 = reportedSha256.slice(0, -1) + flippedChar;
+    }
+    const shiftedRuns = Array.from(this.shiftedBlocks.entries()).map(([runId, actualBlock]) => ({
+      runId,
+      actualBlock,
+    }));
+    const report = await this.store.auditExecution({
+      protocolId: this.selectedProtocolId,
+      droppedRunIds: Array.from(this.droppedIds),
+      shiftedRuns,
+      reportedSha256,
+    });
+    this.renderAuditOutput(report);
+  }
+
+  render() {
+    if (typeof document === "undefined") return;
+    this.renderProtocolList();
+    this.renderRunChecklist();
+  }
+
+  renderProtocolList() {
+    const host = document.querySelector("#protocol-list");
+    if (!host) return;
+    const { protocols, registryVersion } = this.store.listProtocols();
+    const verBadge = document.querySelector("#registry-version-badge");
+    if (verBadge) verBadge.textContent = `Ledger v${registryVersion} · ${protocols.length} locked protocols`;
+
+    host.replaceChildren();
+    for (const p of protocols) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `proto-card${p.protocolId === this.selectedProtocolId ? " active" : ""}`;
+      card.dataset.protocolId = p.protocolId;
+
+      const top = document.createElement("div");
+      top.className = "proto-top";
+      const idBadge = document.createElement("span");
+      idBadge.className = "mono-badge";
+      idBadge.textContent = p.protocolId;
+      const fam = document.createElement("span");
+      fam.className = "tag";
+      fam.textContent = `${p.designFamily} · ${p.plannedRunCount} runs`;
+      top.append(idBadge, fam);
+
+      const title = document.createElement("div");
+      title.className = "proto-title";
+      title.textContent = p.title;
+
+      const hash = document.createElement("div");
+      hash.className = "proto-hash";
+      hash.textContent = `SHA-256: ${p.commitmentSha256.slice(0, 24)}…`;
+
+      card.append(top, title, hash);
+      card.addEventListener("click", async () => {
+        this.selectedProtocolId = p.protocolId;
+        this.droppedIds.clear();
+        this.shiftedBlocks.clear();
+        this.tamperByte = false;
+        this.renderProtocolList();
+        this.renderRunChecklist();
+        await this.runSelectedAudit();
+      });
+      host.append(card);
+    }
+  }
+
+  renderRunChecklist() {
+    const tbody = document.querySelector("#audit-run-rows");
+    const header = document.querySelector("#selected-protocol-meta");
+    if (!tbody || !header) return;
+    const protoRes = this.store.getProtocol(this.selectedProtocolId);
+    if (!protoRes.ok) return;
+    const p = protoRes.protocol;
+
+    header.replaceChildren();
+    const metaTitle = document.createElement("strong");
+    metaTitle.textContent = `${p.protocolId} — ${p.title}`;
+    const metaLine = document.createElement("div");
+    metaLine.className = "meta-sub";
+    metaLine.textContent = `Defining relation: ${p.definingRelation} | Commitment: ${p.commitmentSha256}`;
+    header.append(metaTitle, metaLine);
+
+    tbody.replaceChildren();
+    for (const r of p.plannedRuns) {
+      const tr = document.createElement("tr");
+      const isDropped = this.droppedIds.has(r.runId);
+      const actualBlock = this.shiftedBlocks.get(r.runId) ?? r.plannedBlock;
+      if (isDropped) tr.className = "row-missing";
+      else if (actualBlock !== r.plannedBlock) tr.className = "row-shifted";
+
+      const tdId = document.createElement("td");
+      tdId.className = "mono";
+      tdId.textContent = r.runId;
+
+      const tdCode = document.createElement("td");
+      tdCode.className = "mono";
+      tdCode.textContent = p.factorCodes.map((c) => `${c}:${r.plannedLevels[c] > 0 ? "+" : ""}${r.plannedLevels[c]}`).join(" ");
+
+      const tdBlk = document.createElement("td");
+      tdBlk.textContent = `Block ${r.plannedBlock}` + (actualBlock !== r.plannedBlock ? ` -> Block ${actualBlock}` : "");
+
+      const tdDrop = document.createElement("td");
+      const dropBtn = document.createElement("button");
+      dropBtn.type = "button";
+      dropBtn.className = "mini-btn";
+      dropBtn.textContent = isDropped ? "Restore Run" : "Drop Run";
+      dropBtn.addEventListener("click", async () => {
+        if (this.droppedIds.has(r.runId)) this.droppedIds.delete(r.runId);
+        else this.droppedIds.add(r.runId);
+        this.renderRunChecklist();
+        await this.runSelectedAudit();
+      });
+      tdDrop.append(dropBtn);
+
+      const tdShift = document.createElement("td");
+      const shiftBtn = document.createElement("button");
+      shiftBtn.type = "button";
+      shiftBtn.className = "mini-btn";
+      shiftBtn.disabled = isDropped;
+      shiftBtn.textContent = actualBlock === r.plannedBlock ? "Shift Block" : "Reset Block";
+      shiftBtn.addEventListener("click", async () => {
+        if (this.shiftedBlocks.has(r.runId)) this.shiftedBlocks.delete(r.runId);
+        else this.shiftedBlocks.set(r.runId, r.plannedBlock === 1 ? 2 : 1);
+        this.renderRunChecklist();
+        await this.runSelectedAudit();
+      });
+      tdShift.append(shiftBtn);
+
+      tr.append(tdId, tdCode, tdBlk, tdDrop, tdShift);
+      tbody.append(tr);
+    }
+  }
+
+  renderAuditOutput(report) {
+    const box = document.querySelector("#audit-verdict-box");
+    if (!box || !report) return;
+    box.replaceChildren();
+
+    const pill = document.createElement("div");
+    const isClean = report.verdict === "VERIFIED_COMPLETE";
+    pill.className = `verdict-pill ${isClean ? "verdict-ok" : "verdict-alert"}`;
+    pill.textContent = `${report.verdict}`;
+
+    const summary = document.createElement("p");
+    summary.className = "verdict-summary";
+    summary.textContent = report.summary;
+
+    box.append(pill, summary);
+
+    if (report.statisticalImpact) {
+      const s = report.statisticalImpact;
+      const stats = document.createElement("div");
+      stats.className = "stat-strip";
+      const pairs = [
+        ["Rank", `${s.reportedRank} / ${s.baselineRank}`],
+        ["D-Efficiency", `${s.reportedDEfficiency}% (drop ${s.dEfficiencyDrop}%)`],
+        ["Max Collinearity", `${s.maxPrimaryCorr}`],
+        ["Missing Runs", `${report.missingRuns.length}`],
+      ];
+      for (const [k, v] of pairs) {
+        const item = document.createElement("div");
+        item.className = "stat-cell";
+        const lbl = document.createElement("span");
+        lbl.textContent = k;
+        const val = document.createElement("strong");
+        val.textContent = v;
+        item.append(lbl, val);
+        stats.append(item);
+      }
+      box.append(stats);
+    }
+
+    if (report.missingRuns?.length) {
+      const ul = document.createElement("ul");
+      ul.className = "finding-list";
+      for (const m of report.missingRuns) {
+        const li = document.createElement("li");
+        li.textContent = `Missing ${m.runId} (Planned Block ${m.plannedBlock}, ${m.treatment}) — ${m.reason}`;
+        ul.append(li);
+      }
+      box.append(ul);
+    }
+  }
+
+  renderReplicationSheet(sheet) {
+    const out = document.querySelector("#replication-sheet-output");
+    if (!out) return;
+    out.replaceChildren();
+    const intro = document.createElement("p");
+    intro.className = "meta-sub";
+    intro.textContent = `Fresh blinded order for ${sheet.protocolId} (seed "${sheet.replicateSeed}", ${sheet.runs.length} runs):`;
+    const pre = document.createElement("pre");
+    pre.className = "sheet-pre";
+    const lines = ["BlindCode,RunID,Block," + sheet.factorCodes.join(",")];
+    for (const r of sheet.runs) {
+      lines.push([r.blindCode, r.runId, r.plannedBlock, ...sheet.factorCodes.map((c) => r.plannedLevels[c])].join(","));
+    }
+    pre.textContent = lines.join("\n");
+    out.append(intro, pre);
+  }
+
+  renderLockReceipt(receipt) {
+    const box = document.querySelector("#lock-receipt");
+    if (!box) return;
+    box.replaceChildren();
+    box.className = "receipt-box visible";
+    const title = document.createElement("strong");
+    title.textContent = `Locked ${receipt.protocolId} (${receipt.designFamily})`;
+    const body = document.createElement("div");
+    body.className = "mono";
+    body.textContent = `SHA-256: ${receipt.commitmentSha256} | Defining relation: ${receipt.definingRelation} | Version: ${receipt.registryVersion}`;
+    box.append(title, body);
+  }
+}
+
+export class App {
+  static page = new RegistryPage();
+}
+
+if (typeof document !== "undefined") {
+  await App.page.init();
+}

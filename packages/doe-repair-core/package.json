@@ -1,0 +1,38 @@
+{
+  "name": "doe-repair-core",
+  "version": "1.0.0",
+  "description": "Zero-dependency browser & Node engine for Design of Experiments (2^k / 2^(k-p)), exact GF(2) aliasing, blocked ANOVA, mid-experiment partial run repair, and SHA-256 preregistered protocol auditing.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./linalg": "./src/linalg.mjs",
+    "./design": "./src/design.mjs",
+    "./analysis": "./src/analysis.mjs",
+    "./repair": "./src/repair.mjs",
+    "./protocol": "./src/protocol.mjs"
+  },
+  "bin": {
+    "doe-repair": "./bin/doe-repair.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "design-of-experiments",
+    "doe",
+    "factorial-design",
+    "anova",
+    "d-optimal",
+    "open-agentic-web",
+    "reproducibility"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AlnovVoldigod/fisherlab"
+  }
+}

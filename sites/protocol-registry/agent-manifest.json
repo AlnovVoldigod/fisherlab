@@ -1,0 +1,84 @@
+{
+  "brand": "FisherLab Protocol Registry",
+  "networks": [
+    {
+      "name": "protocol_registry",
+      "front_man": "registry_clerk",
+      "hocon": "./protocol_registry.network.json",
+      "description": "Inspect SHA-256 preregistered experimental protocols, audit execution datasets for missing runs or block drift, compare replications, and lock new anonymous protocols.",
+      "tags": [
+        "agentified-website",
+        "design-of-experiments",
+        "reproducibility",
+        "preregistration",
+        "audit"
+      ],
+      "sample_queries": [
+        "Which preregistered experimental protocols are currently locked in this registry?",
+        "Audit protocol FL-COFFEE-2026 if run R03 was dropped and run R07 moved to block 2.",
+        "Compare a replication of FL-COFFEE-2026 with effects A = 1.75, B = 0.88, and C = -0.60 against the baseline.",
+        "Lock a new 2^(4-1) fractional protocol with ID FL-DEMO-01 titled Anonymous Coating Trial in 1 block.",
+        "Can you store my lab's proprietary chemical formula or delete an already locked protocol?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Public read-only protocol auditing and local registry actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "protocol_registry",
+    "front_man": "registry_clerk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4ed8"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "protocol_registry",
+        "front_man": "registry_clerk",
+        "aliases": [
+          "protocol_registry",
+          "registry_clerk"
+        ],
+        "url": "protocol_registry"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "list_protocols",
+      "get_protocol",
+      "audit_execution",
+      "compare_replication",
+      "lock_protocol"
+    ]
+  }
+}

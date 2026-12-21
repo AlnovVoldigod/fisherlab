@@ -1,0 +1,536 @@
+// Stateful browser-local DoE bench store (zero DOM dependencies).
+// Enforces strict sly_data privacy: secret factor labels & hypotheses never enter public envelopes.
+
+import {
+  generateFactorialPlan,
+  STANDARD_FRACTIONS,
+  analyzeExperiment,
+  diagnoseRunSheet,
+  proposeRepairStrategies,
+  applyRepairStrategy,
+  createPublicProtocolEnvelope,
+  verifyProtocolIntegrity,
+  generateReplicationSheet,
+  compareReplicationEffects,
+} from "./core/index.mjs";
+import { PRESET_CATALOG, buildPresetInstance, presetIds } from "./bench-presets.js";
+
+export class BenchStore {
+  constructor() {
+    this.benchVersion = 1;
+    this.viewMode = "run_sheet"; // "run_sheet" | "repair_comparison"
+    this.undoStack = [];
+    this.lockedEnvelope = null;
+    this.lastSealReceipt = null;
+    this.lastRepairProposal = null;
+    this.replicationSheet = null;
+    this.replicationComparison = null;
+    this.loadPreset("coffee_blocked", { resetVersion: true });
+  }
+
+  createCustomDesign(args = {}) {
+    const factors = Number(args.factors ?? 4);
+    const fractionPower = Number(args.fractionPower ?? 1);
+    const blocks = Number(args.blocks ?? 1);
+    const replicates = Number(args.replicates ?? 1);
+    const seed = String(args.seed ?? `custom-${Date.now().toString(36)}`).trim();
+    const title = String(args.title ?? `Custom 2^(${factors}-${fractionPower}) Experiment`).trim();
+
+    if (!Number.isInteger(factors) || factors < 2 || factors > 7) {
+      return { ok: false, field: "factors", reason: "factors must be an integer between 2 and 7." };
+    }
+    if (!Number.isInteger(fractionPower) || fractionPower < 0 || factors - fractionPower < 2) {
+      return { ok: false, field: "fractionPower", reason: `fractionPower ${fractionPower} is invalid for ${factors} factors.` };
+    }
+    if (fractionPower > 0 && !STANDARD_FRACTIONS[`${factors}-${fractionPower}`]) {
+      return { ok: false, field: "fractionPower", reason: `Unsupported fractional design 2^(${factors}-${fractionPower}).` };
+    }
+    if (!Number.isInteger(blocks) || blocks < 1 || blocks > 4) {
+      return { ok: false, field: "blocks", reason: "blocks must be an integer between 1 and 4." };
+    }
+
+    this._pushUndo();
+    const plan = generateFactorialPlan({ title, factors, fractionPower, replicates, blocks, seed });
+    const privateLabels = Array.isArray(args.privateLabels) ? args.privateLabels : [];
+    const privateFactorMap = {};
+    plan.factorCodes.forEach((code, idx) => {
+      privateFactorMap[code] = {
+        name: String(privateLabels[idx] || `Local Factor ${code}`).slice(0, 60),
+        low: "Low (-1)",
+        high: "High (+1)",
+      };
+    });
+
+    this.presetId = "custom";
+    this.label = title;
+    this.linkedProtocolId = null;
+    this.domainTag = "custom-experiment";
+    this.responseLabel = String(args.responseLabel ?? "Measured Response (y)").slice(0, 40);
+    this.plan = plan;
+    this.runs = plan.runs.map((r) => ({
+      ...r,
+      plannedLevels: { ...r.plannedLevels },
+      actualLevels: { ...r.actualLevels },
+      status: "planned",
+      y: null,
+    }));
+    this.privateFactorMap = privateFactorMap;
+    this.privateHypothesis = String(args.privateHypothesis ?? "Local browser-only hypothesis (never transmitted).").slice(0, 200);
+    this.viewMode = "run_sheet";
+    this.lockedEnvelope = null;
+    this.lastRepairProposal = null;
+    this.replicationSheet = null;
+    this.replicationComparison = null;
+    this.benchVersion += 1;
+
+    return {
+      ok: true,
+      designFamily: this.plan.designFamily,
+      definingRelation: this.plan.definingRelation,
+      resolution: this.plan.resolution,
+      plannedRunCount: this.plan.runs.length,
+      benchVersion: this.benchVersion,
+      diagnosis: this.diagnose(),
+    };
+  }
+
+  async prepareReplicationSheet(seed = "independent-lab-b", mode = "blank") {
+    const sheet = await this.exportReplicationSheet(seed);
+    const origAnalysis = this.analyze();
+    const baseIntercept = origAnalysis.ok ? origAnalysis.intercept : 20;
+    const origMap = new Map((origAnalysis.ok ? origAnalysis.anova : []).map((r) => [r.term, r.effect]));
+
+    // Optional deterministic Lab B synthetic measurements so judges can test consistent vs failed replication in 1 click
+    const runs = sheet.runs.map((r, idx) => {
+      let y = null;
+      let status = "planned";
+      if (mode === "consistent" || mode === "reversal") {
+        let val = baseIntercept + 0.4; // slight lab baseline offset
+        for (const c of sheet.factorCodes) {
+          const eff = origMap.get(c) ?? 0;
+          const mult = mode === "reversal" && c === sheet.factorCodes[0] ? -0.85 : 0.92;
+          val += 0.5 * eff * mult * Number(r.plannedLevels[c]);
+        }
+        // Small deterministic measurement noise
+        const noise = ((idx % 3) - 1) * 0.14;
+        y = Number((val + noise).toFixed(2));
+        status = "completed";
+      }
+      return { ...r, y, status };
+    });
+
+    this.replicationSheet = { ...sheet, runs };
+    this.recomputeReplicationComparison();
+    return {
+      ok: true,
+      sheet: this.replicationSheet,
+      comparison: this.replicationComparison,
+    };
+  }
+
+  updateReplicationOutcome(runId, yVal) {
+    if (!this.replicationSheet) return { ok: false, reason: "No replication sheet generated yet." };
+    const r = this.replicationSheet.runs.find((x) => x.runId === runId);
+    if (!r) return { ok: false, reason: `Run ${runId} not found in replication sheet.` };
+    r.y = yVal === null || yVal === "" ? null : Number(yVal);
+    r.status = r.y !== null && Number.isFinite(r.y) ? "completed" : "planned";
+    this.recomputeReplicationComparison();
+    return { ok: true, comparison: this.replicationComparison };
+  }
+
+  recomputeReplicationComparison() {
+    if (!this.replicationSheet) {
+      this.replicationComparison = null;
+      return null;
+    }
+    const orig = this.analyze({ include2FI: false });
+    const rep = analyzeExperiment(this.replicationSheet.runs, this.replicationSheet.factorCodes, {
+      includeBlock: "auto",
+      include2FI: false,
+    });
+    if (!orig.ok || !rep.ok) {
+      this.replicationComparison = { ok: false, reason: "Complete at least 3 runs in both Original and Replication sheets to compare effects." };
+      return this.replicationComparison;
+    }
+    const origMain = orig.anova.filter((r) => r.kind === "main");
+    const repMain = rep.anova.filter((r) => r.kind === "main");
+    this.replicationComparison = compareReplicationEffects(origMain, repMain);
+    return this.replicationComparison;
+  }
+
+  _snapshot() {
+    return {
+      presetId: this.presetId,
+      runs: this.runs.map((r) => ({
+        ...r,
+        plannedLevels: { ...r.plannedLevels },
+        actualLevels: { ...r.actualLevels },
+      })),
+      viewMode: this.viewMode,
+    };
+  }
+
+  _pushUndo() {
+    this.undoStack.push(this._snapshot());
+    if (this.undoStack.length > 20) this.undoStack.shift();
+  }
+
+  loadPreset(presetId, options = {}) {
+    if (!PRESET_CATALOG[presetId]) {
+      return {
+        ok: false,
+        field: "presetId",
+        reason: `Unknown preset "${presetId}". Choose one of: ${presetIds().join(", ")}.`,
+      };
+    }
+    if (!options.resetVersion) {
+      this._pushUndo();
+      this.benchVersion += 1;
+    }
+    const inst = buildPresetInstance(presetId);
+    this.presetId = inst.presetId;
+    this.label = inst.label;
+    this.linkedProtocolId = inst.linkedProtocolId;
+    this.domainTag = inst.domainTag;
+    this.responseLabel = inst.responseLabel;
+    this.plan = inst.plan;
+    this.runs = inst.runs;
+    this.privateFactorMap = inst.privateFactorMap;
+    this.privateHypothesis = inst.privateHypothesis;
+    this.viewMode = "run_sheet";
+    this.lastRepairProposal = null;
+    this.lockedEnvelope = null;
+    return {
+      ok: true,
+      presetId: this.presetId,
+      label: this.label,
+      designFamily: this.plan.designFamily,
+      definingRelation: this.plan.definingRelation,
+      plannedRunCount: this.plan.runs.length,
+      benchVersion: this.benchVersion,
+      diagnosis: this.diagnose(),
+    };
+  }
+
+  diagnose() {
+    return diagnoseRunSheet(this.plan, this.runs);
+  }
+
+  analyze(options = {}) {
+    const use3FI = options.include3FI ?? false;
+    const use2FI = options.include2FI ?? (this.plan.factors <= 3);
+    const useBlock = options.includeBlock ?? "auto";
+    return analyzeExperiment(this.runs, this.plan.factorCodes, {
+      includeBlock: useBlock,
+      include2FI: use2FI,
+      include3FI: use3FI,
+    });
+  }
+
+  markRunEvent(args = {}) {
+    const runId = String(args.runId ?? "").trim().toUpperCase();
+    const idx = this.runs.findIndex((r) => r.runId === runId);
+    if (idx === -1) {
+      return {
+        ok: false,
+        field: "runId",
+        reason: `Run "${runId}" was not found. Active run IDs: ${this.runs.map((r) => r.runId).join(", ")}.`,
+      };
+    }
+
+    const allowedStatuses = new Set(["planned", "completed", "spoiled", "dropped"]);
+    if (args.status !== undefined && !allowedStatuses.has(args.status)) {
+      return {
+        ok: false,
+        field: "status",
+        reason: `Status must be one of: planned, completed, spoiled, dropped.`,
+      };
+    }
+
+    if (args.block !== undefined) {
+      const b = Number(args.block);
+      if (!Number.isInteger(b) || b < 1 || b > 6) {
+        return {
+          ok: false,
+          field: "block",
+          reason: "block must be an integer between 1 and 6.",
+        };
+      }
+    }
+
+    if (args.y !== undefined && args.y !== null && !Number.isFinite(Number(args.y))) {
+      return {
+        ok: false,
+        field: "y",
+        reason: "y must be a finite numeric measurement.",
+      };
+    }
+
+    this._pushUndo();
+    const run = {
+      ...this.runs[idx],
+      plannedLevels: { ...this.runs[idx].plannedLevels },
+      actualLevels: { ...this.runs[idx].actualLevels },
+    };
+
+    if (args.status !== undefined) run.status = args.status;
+    if (args.block !== undefined) run.block = Number(args.block);
+    if (args.y !== undefined) run.y = args.y === null ? null : Number(args.y);
+    if (args.note !== undefined) run.note = String(args.note).slice(0, 120);
+    if (args.offTargetFactor && args.offTargetValue !== undefined) {
+      const code = String(args.offTargetFactor).trim().toUpperCase();
+      const val = Number(args.offTargetValue);
+      if (!this.plan.factorCodes.includes(code) || !Number.isFinite(val) || val < -2 || val > 2) {
+        return {
+          ok: false,
+          field: "offTargetFactor",
+          reason: `offTargetFactor must be one of [${this.plan.factorCodes.join(", ")}] with value between -2 and 2.`,
+        };
+      }
+      run.actualLevels[code] = val;
+    }
+
+    this.runs[idx] = run;
+    this.benchVersion += 1;
+    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    return {
+      ok: true,
+      updatedRun: run,
+      benchVersion: this.benchVersion,
+      diagnosis: this.lastRepairProposal.diagnosis,
+      recommendedRepairId: this.lastRepairProposal.recommendedId,
+    };
+  }
+
+  simulateCrisis() {
+    this._pushUndo();
+    if (this.runs.length >= 7) {
+      this.runs[2] = { ...this.runs[2], status: "spoiled", note: "Mid-run equipment fault" };
+      const r7 = this.runs[6];
+      const nextBlock = r7.plannedBlock === 1 ? 2 : 1;
+      this.runs[6] = { ...r7, block: nextBlock, note: `Shifted to Block ${nextBlock}` };
+    } else if (this.runs.length >= 2) {
+      this.runs[1] = { ...this.runs[1], status: "spoiled", note: "Mid-run fault" };
+    }
+    this.benchVersion += 1;
+    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    return {
+      ok: true,
+      benchVersion: this.benchVersion,
+      diagnosis: this.lastRepairProposal.diagnosis,
+      proposal: this.lastRepairProposal,
+    };
+  }
+
+  proposeRepairs(options = {}) {
+    const proposal = proposeRepairStrategies(this.plan, this.runs, {
+      repairBlock: options.repairBlock,
+    });
+    this.lastRepairProposal = proposal;
+    return {
+      ok: true,
+      benchVersion: this.benchVersion,
+      ...proposal,
+    };
+  }
+
+  applyRepair(args = {}) {
+    const proposal = this.lastRepairProposal ?? proposeRepairStrategies(this.plan, this.runs);
+    const wantedId = String(args.strategyId ?? proposal.recommendedId ?? "d_optimal_rescue").trim();
+    const strategy = proposal.strategies.find((s) => s.id === wantedId);
+    if (!strategy) {
+      return {
+        ok: false,
+        field: "strategyId",
+        reason: `Strategy "${wantedId}" is not available. Choose one of: ${proposal.strategies.map((s) => s.id).join(", ")}.`,
+      };
+    }
+    this._pushUndo();
+    this.runs = applyRepairStrategy(this.runs, strategy);
+    this.benchVersion += 1;
+    this.viewMode = "run_sheet";
+    const postDiagnosis = this.diagnose();
+    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    return {
+      ok: true,
+      appliedStrategyId: strategy.id,
+      appliedStrategyName: strategy.name,
+      runsAdded: strategy.runsToAdd,
+      benchVersion: this.benchVersion,
+      postDiagnosis,
+    };
+  }
+
+  undoLastChange() {
+    if (this.undoStack.length === 0) {
+      return { ok: false, reason: "Nothing to undo on the current bench." };
+    }
+    const prev = this.undoStack.pop();
+    if (prev.presetId !== this.presetId) {
+      const inst = buildPresetInstance(prev.presetId);
+      this.presetId = inst.presetId;
+      this.label = inst.label;
+      this.linkedProtocolId = inst.linkedProtocolId;
+      this.domainTag = inst.domainTag;
+      this.responseLabel = inst.responseLabel;
+      this.plan = inst.plan;
+      this.privateFactorMap = inst.privateFactorMap;
+      this.privateHypothesis = inst.privateHypothesis;
+    }
+    this.runs = prev.runs;
+    this.viewMode = prev.viewMode;
+    this.benchVersion += 1;
+    this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    return {
+      ok: true,
+      benchVersion: this.benchVersion,
+      undoRemaining: this.undoStack.length,
+      diagnosis: this.lastRepairProposal.diagnosis,
+    };
+  }
+
+  setViewMode(mode) {
+    if (mode !== "run_sheet" && mode !== "repair_comparison") {
+      return {
+        ok: false,
+        field: "mode",
+        reason: `mode must be "run_sheet" or "repair_comparison".`,
+      };
+    }
+    this.viewMode = mode;
+    if (mode === "repair_comparison") {
+      this.lastRepairProposal = proposeRepairStrategies(this.plan, this.runs);
+    }
+    return {
+      ok: true,
+      viewMode: this.viewMode,
+      proposal: mode === "repair_comparison" ? this.lastRepairProposal : null,
+    };
+  }
+
+  updatePrivateFactor(code, name, hypothesis) {
+    if (code && this.privateFactorMap[code]) {
+      this.privateFactorMap[code] = { ...this.privateFactorMap[code], name: String(name || code).slice(0, 60) };
+    }
+    if (hypothesis !== undefined) {
+      this.privateHypothesis = String(hypothesis).slice(0, 200);
+    }
+  }
+
+  /**
+   * Generates an anonymous peer audit summary (<140 chars) strictly excluding sly_data labels.
+   */
+  buildAnonymousAuditSummary() {
+    const diag = this.diagnose();
+    const protoId = this.lockedEnvelope?.protocolId ?? this.linkedProtocolId ?? "UNREGISTERED";
+    const dropped = diag.spoiledRunIds;
+    const shifted = this.runs
+      .filter((r) => r.status !== "spoiled" && r.status !== "dropped" && r.origin === "planned" && Number(r.block) !== Number(r.plannedBlock))
+      .map((r) => ({ runId: r.runId, actualBlock: Number(r.block) }));
+
+    const parts = [`Audit ${protoId}`];
+    if (dropped.length) parts.push(`dropped ${dropped.join(",")}`);
+    if (shifted.length) parts.push(`shifted ${shifted.map((s) => `${s.runId}->B${s.actualBlock}`).join(",")}`);
+    if (!dropped.length && !shifted.length) parts.push("all planned runs intact");
+    const requestPreview = parts.join(": ").slice(0, 138);
+
+    return {
+      protocolId: protoId,
+      droppedRunIds: dropped,
+      shiftedRuns: shifted,
+      anonymousFactorCodes: [...this.plan.factorCodes],
+      privateFieldsStripped: [
+        ...Object.entries(this.privateFactorMap).map(([k, v]) => `${k} ("${v.name}")`),
+        "privateHypothesis",
+      ],
+      requestPreview,
+    };
+  }
+
+  checkSealPreregistration(args = {}) {
+    const expectedVersion = Number(args.expectedVersion);
+    if (!Number.isInteger(expectedVersion) || expectedVersion !== this.benchVersion) {
+      return {
+        ok: false,
+        field: "expectedVersion",
+        reason: `Bench version mismatch (expected ${this.benchVersion}, got ${args.expectedVersion}). Call get_bench_state first in the same turn and pass the current benchVersion.`,
+      };
+    }
+    const protocolId = String(args.protocolId ?? this.linkedProtocolId ?? `FL-${this.presetId.toUpperCase().slice(0, 10)}`).trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(protocolId)) {
+      return {
+        ok: false,
+        field: "protocolId",
+        reason: "protocolId must be 3 to 32 uppercase letters, digits, hyphens, or underscores.",
+      };
+    }
+    const publicTitle = String(args.publicTitle ?? this.plan.title).trim();
+    if (publicTitle.length < 4 || publicTitle.length > 120) {
+      return {
+        ok: false,
+        field: "publicTitle",
+        reason: "publicTitle must be between 4 and 120 characters.",
+      };
+    }
+    // Guard against leaking private factor names or hypothesis into publicTitle
+    for (const info of Object.values(this.privateFactorMap)) {
+      const secret = info.name.toLowerCase();
+      if (secret.length >= 5 && publicTitle.toLowerCase().includes(secret)) {
+        return {
+          ok: false,
+          field: "publicTitle",
+          reason: `Privacy guard blocked sealing: publicTitle contains local sly_data label "${info.name}". Use anonymous factor codes (A, B, C) instead.`,
+        };
+      }
+    }
+    return {
+      ok: true,
+      normalized: {
+        protocolId,
+        publicTitle,
+        designFamily: this.plan.designFamily,
+        definingRelation: this.plan.definingRelation,
+        plannedRunCount: this.plan.runs.length,
+        blocks: this.plan.blocks,
+      },
+    };
+  }
+
+  async sealPreregistration(args = {}) {
+    const check = this.checkSealPreregistration(args);
+    if (!check.ok) return check;
+
+    const envelope = await createPublicProtocolEnvelope(this.plan, {
+      protocolId: check.normalized.protocolId,
+      publicTitle: check.normalized.publicTitle,
+      domainTag: this.domainTag,
+    });
+    const verified = await verifyProtocolIntegrity(envelope);
+    this.lockedEnvelope = envelope;
+    this.benchVersion += 1;
+    const receipt = {
+      ok: true,
+      protocolId: envelope.protocolId,
+      publicTitle: envelope.title,
+      designFamily: envelope.designFamily,
+      definingRelation: envelope.definingRelation,
+      plannedRunCount: envelope.plannedRuns.length,
+      commitmentSha256: envelope.commitmentSha256,
+      integrityVerified: verified.valid,
+      benchVersion: this.benchVersion,
+      sealedAt: envelope.createdAt,
+      privacyNote: "Private factor names and hypothesis stayed in local browser sly_data.",
+    };
+    this.lastSealReceipt = receipt;
+    return receipt;
+  }
+
+  async exportReplicationSheet(seed = "replication-lab-b") {
+    const env = this.lockedEnvelope ?? await createPublicProtocolEnvelope(this.plan, {
+      protocolId: this.linkedProtocolId ?? `FL-${this.presetId.toUpperCase()}`,
+      publicTitle: this.plan.title,
+      domainTag: this.domainTag,
+    });
+    return generateReplicationSheet(env, seed);
+  }
+}

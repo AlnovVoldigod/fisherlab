@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FisherLab Bench — Mid-Experiment DoE Partial Run Repair &amp; Cross-Origin Protocol Bench</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/bench-page.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <div>
+          <div class="brand-name">FisherLab Bench</div>
+          <div class="brand-sub">Origin A · Executable Factorial Run-Sheet, Partial Run Repair &amp; Blocked ANOVA</div>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span id="bench-version-pill" class="mono-pill">Bench v1</span>
+        <a id="registry-partner-link" class="nav-link" href="http://localhost:8081/">Protocol Registry (Origin B) &rarr;</a>
+        <a id="trialdesk-partner-link" class="nav-link subtle-link" href="https://outofhowmany.pages.dev/" target="_blank" rel="noopener">Out of How Many? Peer &nearr;</a>
+        <a id="core-pkg-link" class="nav-link subtle-link" href="https://github.com/AlnovVoldigod/fisherlab" target="_blank" rel="noopener">doe-repair-core &nearr;</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>Rescue broken experiments without redoing the whole factorial</h1>
+        <p>
+          When a run spoils or shifts to Day 2 mid-experiment, deterministic browser linear algebra flags newly confounded effects immediately, compares minimum D-optimal rescue runs side by side, and audits missing combinations against an independent Protocol Registry — while proprietary factor labels stay strictly inside browser-local <code>sly_data</code>.
+        </p>
+      </div>
+      <div id="preset-bar" class="preset-bar" role="group" aria-label="Experiment presets"></div>
+      <details id="custom-builder-drawer" class="builder-drawer">
+        <summary>+ Build Your Own Custom 2<sup>k</sup> / 2<sup>k-p</sup> Factorial Design</summary>
+        <form id="custom-design-form" class="builder-form">
+          <div class="builder-grid">
+            <label>Anonymous Public Title <input name="title" required value="Custom 2^(4-1) Process Trial" maxlength="100"></label>
+            <label>Factors (k)
+              <select name="factors">
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+              </select>
+            </label>
+            <label>Fraction (p)
+              <select name="fractionPower">
+                <option value="0">0 (Full)</option>
+                <option value="1" selected>1 (1/2)</option>
+                <option value="2">2 (1/4)</option>
+                <option value="3">3 (1/8)</option>
+              </select>
+            </label>
+            <label>Blocks
+              <select name="blocks">
+                <option value="1" selected>1</option>
+                <option value="2">2</option>
+              </select>
+            </label>
+            <label>Seed <input name="seed" value="my-lab-2027" maxlength="48"></label>
+          </div>
+          <label>Private Local Factor Names (comma-separated, kept in browser <code>sly_data</code> only)
+            <input name="privateLabels" placeholder="e.g., Catalyst Ratio, Oven Temp, Dwell Time, Nozzle Pressure" maxlength="200">
+          </label>
+          <p id="custom-design-error" class="error-line" role="alert"></p>
+          <button type="submit" class="primary-btn">Generate Randomized Run-Sheet</button>
+        </form>
+      </details>
+      <p id="defining-relation-line" class="defining-line"></p>
+    </section>
+
+    <section class="kpi-strip" aria-label="Live design integrity metrics">
+      <div class="kpi-card">
+        <span class="kpi-label">Design Matrix Rank</span>
+        <strong id="kpi-rank" class="kpi-val">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">D-Efficiency</span>
+        <strong id="kpi-deff" class="kpi-val">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Max Collinearity / Block</span>
+        <strong id="kpi-corr" class="kpi-val">—</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Design Integrity</span>
+        <strong id="kpi-status" class="kpi-val">—</strong>
+      </div>
+    </section>
+
+    <section class="panel workspace-panel" aria-labelledby="bench-heading">
+      <div class="panel-toolbar">
+        <div>
+          <h2 id="bench-heading">Interactive Run-Sheet &amp; Partial Repair Bench</h2>
+          <span class="hint">Zero-key deterministic math (verified against <code>cognizant-ai-labs/doe-paper</code> benchmarks)</span>
+        </div>
+        <div class="toolbar-actions">
+          <button type="button" id="btn-sim-crisis" class="warn-btn">Simulate Crisis: Spoil R03 + Shift R07</button>
+          <button type="button" id="btn-toggle-view" class="primary-btn">Switch to Repair Comparison Table</button>
+          <button type="button" id="btn-undo" class="ghost-btn" disabled>Undo</button>
+          <button type="button" id="btn-export-rep" class="ghost-btn">Blinded Replication CSV</button>
+        </div>
+      </div>
+
+      <div id="damage-banner" class="damage-banner" role="status" hidden></div>
+
+      <div id="view-run-sheet">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead id="run-sheet-head"></thead>
+            <tbody id="run-sheet-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="view-repair-compare" hidden>
+        <p class="compare-intro">
+          <strong>Explicit View Comparison:</strong> Comparing deterministic rescue strategies side by side without discarding your completed runs. Click any strategy below to append only its minimum rescue runs (1-click Undo available).
+        </p>
+        <div id="repair-compare-grid" class="table-wrap"></div>
+      </div>
+
+      <pre id="rep-csv-box" class="csv-pre" hidden></pre>
+    </section>
+
+    <div class="analysis-grid">
+      <section class="panel" aria-labelledby="heatmap-heading">
+        <div class="panel-head">
+          <h2 id="heatmap-heading">Confounding &amp; Alias Heatmap</h2>
+          <span class="hint">Exact <code>|corr(X₁)|</code> &amp; <code>A = (X₁ᵀX₁)⁻¹X₁ᵀX₂</code></span>
+        </div>
+        <div id="alias-heatmap" class="heatmap-wrap"></div>
+        <p id="alias-caption" class="meta-sub"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="anova-heading">
+        <div class="panel-head">
+          <h2 id="anova-heading">Type-III Blocked ANOVA &amp; Outlier Forensics</h2>
+          <span class="hint">Bonferroni R-student + Cook's D</span>
+        </div>
+        <div id="anova-box"></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="replication-heading">
+      <div class="panel-toolbar">
+        <div>
+          <h2 id="replication-heading">Independent Replication &amp; Cross-Lab Effect Comparison</h2>
+          <span class="hint">Generate a freshly blinded Lab B order, log outcomes, and compare effect directions live</span>
+        </div>
+        <div class="toolbar-actions">
+          <input id="bench-rep-seed" type="text" class="seed-input" value="lab-b-2027" aria-label="Replication seed">
+          <button type="button" id="btn-rep-blank" class="ghost-btn">Generate Blank Sheet</button>
+          <button type="button" id="btn-rep-consistent" class="primary-btn">Load Lab B Replication</button>
+          <button type="button" id="btn-rep-reversal" class="warn-btn">Simulate Sign Reversal</button>
+          <button type="button" id="btn-rep-download" class="ghost-btn" disabled>Download CSV</button>
+        </div>
+      </div>
+      <p id="replication-verdict" class="meta-sub"></p>
+      <div class="analysis-grid rep-grid">
+        <div id="replication-table-wrap" class="table-wrap"></div>
+        <div id="replication-forest-plot" class="forest-wrap"></div>
+      </div>
+    </section>
+
+    <div class="analysis-grid">
+      <section class="panel" aria-labelledby="vault-heading">
+        <div class="panel-head">
+          <h2 id="vault-heading">Local <code>sly_data</code> Privacy Vault &amp; Live Cross-Origin Bridge</h2>
+          <span class="hint">Stays in browser — stripped before peer calls</span>
+        </div>
+        <div id="sly-factor-list" class="vault-list"></div>
+        <label class="vault-hyp">Private Hypothesis Note (never transmitted)
+          <input id="private-hypothesis-input" type="text" maxlength="200">
+        </label>
+        <pre id="outbound-preview" class="preview-pre"></pre>
+        <div class="bridge-cta-row">
+          <button type="button" id="btn-live-bridge-audit" class="primary-btn">Verify Live on Protocol Registry (Origin B, Zero-Key)</button>
+        </div>
+        <div id="bridge-consent-card" class="inline-consent" hidden>
+          <p id="bridge-consent-text"></p>
+          <div class="toolbar-actions">
+            <button type="button" id="btn-bridge-allow" class="primary-btn">Allow Cross-Origin Audit</button>
+            <button type="button" id="btn-bridge-decline" class="ghost-btn">Decline</button>
+          </div>
+        </div>
+        <pre id="bridge-audit-result" class="bridge-result" hidden></pre>
+      </section>
+
+      <section class="panel" aria-labelledby="seal-heading">
+        <div class="panel-head">
+          <h2 id="seal-heading">Preregister &amp; Seal SHA-256 Commitment</h2>
+          <span class="hint">Irreversible lock · Anonymous coded matrix only</span>
+        </div>
+        <form id="seal-form" class="compact-form">
+          <label>Protocol ID <input name="protocolId" required maxlength="32"></label>
+          <label>Anonymous Public Title <input name="publicTitle" required maxlength="120"></label>
+          <p id="seal-error" class="error-line" role="alert"></p>
+          <button type="submit" class="secondary-btn">Seal SHA-256 Protocol Commitment</button>
+        </form>
+        <div id="seal-receipt" class="receipt-box" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
+      <div class="panel-head">
+        <div>
+          <h2 id="assistant-heading">Ask FisherLab Bench (3-Agent Neuro-SAN Network)</h2>
+          <p class="assistant-lead">Delegate damage diagnosis, partial repair comparison, blocked ANOVA, SHA-256 sealing, or cross-origin audits with Protocol Registry &amp; Out of How Many?.</p>
+        </div>
+      </div>
+
+      <div class="chip-bar" aria-label="One-click sample prompts">
+        <button type="button" class="prompt-chip" data-prompt="Mark run R03 as spoiled, shift run R07 to block 2, switch to the repair comparison table, and recommend the minimum rescue runs.">Spoil R03 + Compare Repairs</button>
+        <button type="button" class="prompt-chip" data-prompt="Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 2.">Cross-Origin Audit (Origin B)</button>
+        <button type="button" class="prompt-chip" data-prompt="Load the glitch_outlier preset and run outlier forensics to see which run is contaminated.">Run doe-paper Glitch #11 Audit</button>
+        <button type="button" class="prompt-chip" data-prompt="Ask Out of How Many? Trial Desk how often luck alone produces 39/50 when picking the best of 12 prompt tries with average 32.5.">Cross-Origin Multiple-Testing Peer</button>
+      </div>
+
+      <p class="assistant-note">Your messages and this page's non-private data go to the LLM provider you choose in the settings below. You confirm every cross-origin call on a consent card and every irreversible protocol seal before it runs.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the deterministic bench above directly.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

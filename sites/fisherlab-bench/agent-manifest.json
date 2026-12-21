@@ -1,0 +1,92 @@
+{
+  "brand": "FisherLab Bench",
+  "networks": [
+    {
+      "name": "fisherlab_bench",
+      "front_man": "bench_coordinator",
+      "hocon": "./fisherlab_bench.network.json",
+      "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare minimum D-optimal rescue runs, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
+      "tags": [
+        "agentified-website",
+        "design-of-experiments",
+        "anova",
+        "d-optimal",
+        "reproducibility"
+      ],
+      "sample_queries": [
+        "What is the exact defining relation and current rank of the active experiment?",
+        "Mark run R03 as spoiled, shift run R07 to block 2, and compare the minimum repair strategies side by side.",
+        "Load the glitch_outlier preset and run outlier forensics to see which run is contaminated.",
+        "Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 2.",
+        "Seal the current anonymous design as protocol FL-DEMO-99 titled Anonymous Extraction Run.",
+        "Can you directly operate physical laboratory sensors or store my secret ingredient names on the public registry?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://localhost:8081",
+    "https://outofhowmany.pages.dev"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees on a consent card, plus page-local actions."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "fisherlab_bench",
+    "front_man": "bench_coordinator",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4ed8"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "fisherlab_bench",
+        "front_man": "bench_coordinator",
+        "aliases": [
+          "fisherlab_bench",
+          "bench_coordinator"
+        ],
+        "url": "fisherlab_bench"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_bench_state",
+      "load_preset",
+      "create_design",
+      "mark_run_event",
+      "propose_repairs",
+      "toggle_comparison_view",
+      "apply_repair",
+      "analyze_experiment",
+      "seal_preregistration"
+    ]
+  }
+}

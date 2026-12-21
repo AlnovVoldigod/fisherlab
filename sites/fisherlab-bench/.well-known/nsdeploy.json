@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "fisherlab_bench",
+      "front_man": "bench_coordinator",
+      "aliases": [
+        "fisherlab_bench",
+        "bench_coordinator"
+      ],
+      "url": "fisherlab_bench"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

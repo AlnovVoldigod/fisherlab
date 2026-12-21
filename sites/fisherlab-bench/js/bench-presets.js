@@ -1,0 +1,199 @@
+// Grounded experimental presets for FisherLab Bench (Origin A).
+// Zero DOM dependencies so both the main bench and bridge/bridge-actions.js share one catalog.
+
+import { generateFactorialPlan } from "./core/index.mjs";
+
+export const PRESET_CATALOG = {
+  coffee_blocked: {
+    id: "coffee_blocked",
+    label: "Espresso Extraction 2^3 (Blocked)",
+    linkedProtocolId: "FL-COFFEE-2026",
+    domainTag: "physical-formulation",
+    responseLabel: "Extraction Yield (%)",
+    designConfig: {
+      title: "2^3 Blocked Extraction Protocol (Anonymous Factors A, B, C)",
+      factors: 3,
+      fractionPower: 0,
+      replicates: 1,
+      blocks: 2,
+      seed: "coffee-extraction-2026",
+    },
+    // Private browser-local sly_data mapping — NEVER sent to partner sites!
+    privateFactorMap: {
+      A: { name: "Aceh Gayo Grind Size", low: "280 um (Coarse)", high: "220 um (Fine)" },
+      B: { name: "Boiler Water Temp", low: "91 C", high: "95 C" },
+      C: { name: "Basket Dose", low: "18.0 g", high: "20.0 g" },
+    },
+    privateHypothesis: "Internal roastery lot #14 target >= 21.5% yield without channel bitterness.",
+    // Deterministic realistic outcomes mapped by coded treatment (A,B,C,block)
+    outcomesByKey: {
+      "-1,-1,-1": 18.4,
+      "1,-1,-1": 20.1,
+      "-1,1,-1": 19.2,
+      "1,1,-1": 21.6,
+      "-1,-1,1": 17.8,
+      "1,-1,1": 19.7,
+      "-1,1,1": 18.6,
+      "1,1,1": 20.9,
+    },
+    blockShift: 0.35,
+  },
+
+  screening_73: {
+    id: "screening_73",
+    label: "doe-paper 2^(7-3) Res IV Screening",
+    linkedProtocolId: "FL-SCREEN-73",
+    domainTag: "industrial-screening",
+    responseLabel: "Coating Adhesion (MPa)",
+    designConfig: {
+      title: "2^(7-3) Res IV Screening Protocol (doe-paper Benchmark)",
+      factors: 7,
+      fractionPower: 3,
+      generators: ["E=ABC", "F=BCD", "G=ACD"],
+      replicates: 1,
+      blocks: 1,
+      seed: "doe-paper-q1-benchmark",
+    },
+    privateFactorMap: {
+      A: { name: "Cure Temp", low: "160 C", high: "190 C" },
+      B: { name: "Surface Grit", low: "120 mesh", high: "240 mesh" },
+      C: { name: "Resin Catalyst", low: "1.2%", high: "2.4%" },
+      D: { name: "Line Speed", low: "2 m/min", high: "4 m/min" },
+      E: { name: "Primer Coat", low: "Thin", high: "Thick" },
+      F: { name: "Booth Humidity", low: "35% RH", high: "65% RH" },
+      G: { name: "Pre-bake Dwell", low: "3 min", high: "8 min" },
+    },
+    privateHypothesis: "Benchmark from cognizant-ai-labs/doe-paper Query #1: exact 8-word Resolution IV defining relation.",
+    formulaY: (lv) => Number((42.0 + 3.2 * lv.A - 1.05 * lv.B + 4.9 * lv.C + 0.2 * lv.D - 2.6 * lv.E + 0.55 * lv.F + 0.15 * lv.G + 1.4 * lv.A * lv.C).toFixed(2)),
+  },
+
+  glitch_outlier: {
+    id: "glitch_outlier",
+    label: "doe-paper Glitch Run #11 (2^3 x2)",
+    linkedProtocolId: null,
+    domainTag: "outlier-diagnostics",
+    responseLabel: "Process Yield",
+    designConfig: {
+      title: "Replicated 2^3 Factorial — Run 11 Measurement Glitch Benchmark",
+      factors: 3,
+      fractionPower: 0,
+      replicates: 2,
+      blocks: 1,
+      seed: "doe-paper-q4-benchmark",
+    },
+    privateFactorMap: {
+      A: { name: "Reactor Temp", low: "Low (-1)", high: "High (+1)" },
+      B: { name: "Catalyst Load", low: "Low (-1)", high: "High (+1)" },
+      C: { name: "Stirring Speed", low: "Low (-1)", high: "High (+1)" },
+    },
+    privateHypothesis: "Exact 16-run dataset from cognizant-ai-labs/doe-paper Query #4 with sensor spike y=77.5 on Run 11.",
+    // Exact ordered rows from doe-paper Query #4
+    exactRows: [
+      [1, -1, -1, -1, 55.0], [2, -1, -1, 1, 55.3], [3, -1, 1, -1, 56.7], [4, -1, 1, 1, 56.1],
+      [5, 1, -1, -1, 58.5], [6, 1, -1, 1, 58.0], [7, 1, 1, -1, 69.1], [8, 1, 1, 1, 70.3],
+      [9, -1, -1, -1, 54.5], [10, -1, -1, 1, 54.4], [11, -1, 1, -1, 77.5], [12, -1, 1, 1, 57.4],
+      [13, 1, -1, -1, 59.1], [14, 1, -1, 1, 58.1], [15, 1, 1, -1, 69.0], [16, 1, 1, 1, 69.7],
+    ],
+  },
+
+  llm_prompt_eval: {
+    id: "llm_prompt_eval",
+    label: "LLM Prompt x Temp x Format 2^3",
+    linkedProtocolId: "FL-LLM-EVAL-2026",
+    domainTag: "llm-evaluation",
+    responseLabel: "Rubric Score (0-100)",
+    designConfig: {
+      title: "2^3 Prompt x Temperature x Format Eval Protocol",
+      factors: 3,
+      fractionPower: 0,
+      replicates: 1,
+      blocks: 1,
+      seed: "llm-eval-bench-2026",
+    },
+    privateFactorMap: {
+      A: { name: "System Prompt Style", low: "Concise Direct", high: "Step-by-Step Rubric" },
+      B: { name: "Sampling Temperature", low: "0.1 (Focused)", high: "0.8 (Creative)" },
+      C: { name: "Output Structure", low: "Free Prose", high: "Typed JSON Schema" },
+    },
+    privateHypothesis: "Test whether structured schema + low temperature lifts open-weight model reliability without cherry-picking.",
+    outcomesByKey: {
+      "-1,-1,-1": 68,
+      "1,-1,-1": 79,
+      "-1,1,-1": 62,
+      "1,1,-1": 73,
+      "-1,-1,1": 75,
+      "1,-1,1": 91,
+      "-1,1,1": 69,
+      "1,1,1": 83,
+    },
+  },
+};
+
+export function presetIds() {
+  return Object.keys(PRESET_CATALOG);
+}
+
+export function buildPresetInstance(presetId) {
+  const spec = PRESET_CATALOG[presetId];
+  if (!spec) {
+    throw new Error(`Unknown preset "${presetId}".`);
+  }
+
+  let plan;
+  let runs;
+  if (spec.exactRows) {
+    plan = generateFactorialPlan(spec.designConfig);
+    // Replace runs with exact canonical order so Run 11 matches doe-paper Query #4 verbatim
+    runs = spec.exactRows.map(([id, A, B, C, y]) => {
+      const pad = String(id).padStart(2, "0");
+      return {
+        runId: `R${pad}`,
+        blindCode: `BLIND-${pad}`,
+        runOrder: id,
+        stdOrder: id,
+        replicate: id <= 8 ? 1 : 2,
+        plannedBlock: 1,
+        block: 1,
+        plannedLevels: { A, B, C },
+        actualLevels: { A, B, C },
+        status: "completed",
+        y,
+        origin: "planned",
+        note: id === 11 ? "Suspected sensor glitch" : "",
+      };
+    });
+    plan = { ...plan, runs: runs.map((r) => ({ ...r, plannedLevels: { ...r.plannedLevels }, actualLevels: { ...r.actualLevels } })) };
+  } else {
+    plan = generateFactorialPlan(spec.designConfig);
+    runs = plan.runs.map((r) => {
+      let y = null;
+      if (spec.formulaY) {
+        y = spec.formulaY(r.plannedLevels);
+      } else if (spec.outcomesByKey) {
+        const key = plan.factorCodes.map((c) => r.plannedLevels[c]).join(",");
+        const base = spec.outcomesByKey[key] ?? 20;
+        const shift = (spec.blockShift ?? 0) * (r.plannedBlock - 1);
+        y = Number((base + shift).toFixed(2));
+      }
+      return {
+        ...r,
+        plannedLevels: { ...r.plannedLevels },
+        actualLevels: { ...r.actualLevels },
+        status: "completed",
+        y,
+      };
+    });
+  }
+
+  return {
+    presetId: spec.id,
+    label: spec.label,
+    linkedProtocolId: spec.linkedProtocolId,
+    domainTag: spec.domainTag,
+    responseLabel: spec.responseLabel,
+    plan,
+    runs,
+    privateFactorMap: structuredClone(spec.privateFactorMap),
+    privateHypothesis: spec.privateHypothesis,
+  };
+}

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FisherLab Protocol Registry — Independent Preregistration &amp; Missing-Run Auditor</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/registry-page.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">§</span>
+        <div>
+          <div class="brand-name">FisherLab Protocol Registry</div>
+          <div class="brand-sub">Origin B · Independent SHA-256 Experimental Preregistration &amp; Audit Peer</div>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span id="registry-version-badge" class="mono-pill">Ledger v1</span>
+        <a id="bench-partner-link" class="nav-link" href="http://127.0.0.1:8082/">Open FisherLab Bench &rarr;</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-grid">
+    <section class="hero-strip">
+      <h1>Audit experimental runs against locked design commitments</h1>
+      <p id="registry-policy">
+        Stores anonymous coded design matrices and SHA-256 commitments only. Never stores personal names, reagent formulas, or raw experimental hypotheses. Any Open Agentic Website can call this registry's read-only action bridge to catch silently dropped runs, unplanned block shifts, or 1-byte protocol tampering.
+      </p>
+    </section>
+
+    <div class="two-col">
+      <section class="panel" aria-labelledby="ledger-heading">
+        <div class="panel-head">
+          <h2 id="ledger-heading">Preregistered Protocols</h2>
+          <span class="hint">Select a protocol to audit or replicate</span>
+        </div>
+        <div id="protocol-list" class="proto-list"></div>
+
+        <hr class="divider">
+
+        <h3>Preregister &amp; Lock New Protocol</h3>
+        <form id="lock-form" class="compact-form">
+          <div class="field-row">
+            <label>Protocol ID <input name="protocolId" required placeholder="FL-TRIAL-01" maxlength="32"></label>
+            <label>Domain Tag <input name="domainTag" placeholder="physical-formulation" maxlength="40"></label>
+          </div>
+          <label>Anonymous Public Title <input name="title" required placeholder="2^(4-1) Coating Adhesion Screening" maxlength="120"></label>
+          <div class="field-row three">
+            <label>Factors (k)
+              <select name="factors">
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+              </select>
+            </label>
+            <label>Fraction (p)
+              <select name="fractionPower">
+                <option value="0" selected>0 (Full)</option>
+                <option value="1">1 (1/2)</option>
+                <option value="2">2 (1/4)</option>
+                <option value="3">3 (1/8)</option>
+              </select>
+            </label>
+            <label>Blocks
+              <select name="blocks">
+                <option value="1" selected>1</option>
+                <option value="2">2</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+          </div>
+          <label>Randomization Seed (optional) <input name="seed" placeholder="lab-2026-seed" maxlength="48"></label>
+          <p id="lock-error" class="error-line" role="alert"></p>
+          <button type="submit" class="primary-btn">Lock SHA-256 Commitment</button>
+        </form>
+        <div id="lock-receipt" class="receipt-box" aria-live="polite"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="auditor-heading">
+        <div class="panel-head">
+          <h2 id="auditor-heading">Deterministic Missing-Run &amp; Tamper Auditor</h2>
+          <span class="hint">Zero-key live verifier (same code shared via action bridge)</span>
+        </div>
+
+        <div id="selected-protocol-meta" class="selected-meta"></div>
+
+        <div class="toolbar">
+          <button type="button" id="btn-drop-r03" class="warn-btn">Simulate: Drop Run R03</button>
+          <button type="button" id="btn-drop-and-shift" class="warn-btn">Simulate: Drop R03 + Shift R07 Block</button>
+          <button type="button" id="btn-tamper-hash" class="ghost-btn">Flip 1 Byte in SHA-256</button>
+          <button type="button" id="btn-reset-audit" class="ghost-btn">Restore Intact</button>
+        </div>
+
+        <div id="audit-verdict-box" class="verdict-box" aria-live="polite"></div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Coded Treatment</th>
+                <th>Block</th>
+                <th>Drop Test</th>
+                <th>Block Drift</th>
+              </tr>
+            </thead>
+            <tbody id="audit-run-rows"></tbody>
+          </table>
+        </div>
+
+        <hr class="divider">
+
+        <div class="rep-row">
+          <h3>Independent Replication Sheet</h3>
+          <div class="rep-controls">
+            <input id="rep-seed-input" type="text" value="independent-lab-b" aria-label="Replication seed">
+            <button type="button" id="btn-gen-replication" class="secondary-btn">Generate Blinded CSV</button>
+          </div>
+        </div>
+        <div id="replication-sheet-output"></div>
+      </section>
+    </div>
+
+    <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask FisherLab Protocol Registry</h2>
+      <p>Query preregistered protocols, run missing-run audits, compare replication effect estimates, or lock a new anonymous protocol commitment.</p>
+      <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

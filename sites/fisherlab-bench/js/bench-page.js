@@ -1,0 +1,1015 @@
+// Page controller for FisherLab Bench (Origin A).
+// Exports App.page so HTML controls and site-actions.js share one state instance.
+
+import { BenchStore } from "./bench-store.js";
+import { PRESET_CATALOG } from "./bench-presets.js";
+import { ActionBridgeClient } from "../runtime/action-transport.js";
+
+class BenchPage {
+  constructor() {
+    this.store = new BenchStore();
+  }
+
+  init() {
+    this.bindEvents();
+    this.render();
+  }
+
+  getPageFacts() {
+    const doc = typeof document !== "undefined" ? document : null;
+    return {
+      siteName: "FisherLab Bench",
+      registryLink: doc?.querySelector("#registry-partner-link")?.href || "",
+      trialDeskLink: doc?.querySelector("#trialdesk-partner-link")?.href || "",
+      corePackageLink: doc?.querySelector("#core-pkg-link")?.href || "",
+      today: new Date().toISOString().slice(0, 10),
+    };
+  }
+
+  getState() {
+    const diag = this.store.diagnose();
+    const auditPreview = this.store.buildAnonymousAuditSummary();
+    return {
+      ok: true,
+      presetId: this.store.presetId,
+      availablePresets: Object.values(PRESET_CATALOG).map((p) => ({ id: p.id, label: p.label, linkedProtocolId: p.linkedProtocolId })),
+      linkedProtocolId: this.store.linkedProtocolId,
+      designFamily: this.store.plan.designFamily,
+      factors: this.store.plan.factors,
+      factorCodes: this.store.plan.factorCodes,
+      definingRelation: this.store.plan.definingRelation,
+      resolution: this.store.plan.resolution,
+      viewMode: this.store.viewMode,
+      benchVersion: this.store.benchVersion,
+      undoAvailable: this.store.undoStack.length > 0,
+      diagnosisSummary: {
+        severity: diag.severity,
+        plannedCount: diag.plannedCount,
+        usableCount: diag.usableCount,
+        spoiledRunIds: diag.spoiledRunIds,
+        shiftedBlockRunIds: diag.shiftedBlockRunIds,
+        fullRank: diag.current.fullRank,
+        rank: diag.current.rank,
+        requiredRank: diag.current.requiredRank,
+        dEfficiency: diag.current.dEfficiency,
+        dEfficiencyDrop: diag.dEfficiencyDrop,
+        maxVif: diag.current.maxVif,
+        maxPrimaryCorr: diag.current.maxPrimaryCorr,
+        maxBlockConfounding: diag.current.maxBlockConfounding,
+        unestimableTerms: diag.current.unestimableTerms,
+      },
+      runs: this.store.runs.map((r) => ({
+        runId: r.runId,
+        blindCode: r.blindCode,
+        plannedBlock: r.plannedBlock,
+        block: r.block,
+        status: r.status,
+        origin: r.origin,
+        y: r.y,
+        levels: r.actualLevels,
+      })),
+      anonymousAuditPreview: auditPreview,
+      lockedCommitmentSha256: this.store.lockedEnvelope?.commitmentSha256 ?? null,
+      lastSealReceipt: this.store.lastSealReceipt,
+      pageFacts: this.getPageFacts(),
+    };
+  }
+
+  loadPreset(presetId) {
+    const res = this.store.loadPreset(presetId);
+    if (res.ok) this.render();
+    return res;
+  }
+
+  createCustomDesign(args) {
+    const res = this.store.createCustomDesign(args);
+    if (res.ok) this.render();
+    return res;
+  }
+
+  markRunEvent(args) {
+    const res = this.store.markRunEvent(args);
+    if (res.ok) this.render();
+    return res;
+  }
+
+  proposeRepairs(args = {}) {
+    const res = this.store.proposeRepairs(args);
+    if (res.ok) this.render();
+    return res;
+  }
+
+  applyRepair(args = {}) {
+    const res = this.store.applyRepair(args);
+    if (res.ok) this.render();
+    return res;
+  }
+
+  toggleComparisonView(mode) {
+    const res = this.store.setViewMode(mode);
+    if (res.ok) this.render();
+    return res;
+  }
+
+  analyzeExperiment(args = {}) {
+    const res = this.store.analyze(args);
+    this.renderAnalysisPanel(res);
+    return res;
+  }
+
+  checkSealPreregistration(args) {
+    return this.store.checkSealPreregistration(args);
+  }
+
+  async sealPreregistration(args) {
+    const res = await this.store.sealPreregistration(args);
+    if (res.ok) {
+      this.clearSealError();
+      this.render();
+    }
+    return res;
+  }
+
+  clearSealError() {
+    const el = document.querySelector("#seal-error");
+    if (el) el.textContent = "";
+  }
+
+  bindEvents() {
+    if (typeof document === "undefined") return;
+
+    document.querySelector("#btn-sim-crisis")?.addEventListener("click", () => {
+      this.store.simulateCrisis();
+      this.render();
+    });
+
+    document.querySelector("#btn-toggle-view")?.addEventListener("click", () => {
+      const next = this.store.viewMode === "run_sheet" ? "repair_comparison" : "run_sheet";
+      this.store.setViewMode(next);
+      this.render();
+    });
+
+    document.querySelector("#btn-undo")?.addEventListener("click", () => {
+      this.store.undoLastChange();
+      this.render();
+    });
+
+    document.querySelector("#btn-export-rep")?.addEventListener("click", async () => {
+      const sheet = await this.store.exportReplicationSheet(`rep-${Date.now().toString(36)}`);
+      const pre = document.querySelector("#rep-csv-box");
+      if (pre) {
+        const lines = ["BlindCode,RunID,Block," + sheet.factorCodes.join(",")];
+        for (const r of sheet.runs) {
+          lines.push([r.blindCode, r.runId, r.plannedBlock, ...sheet.factorCodes.map((c) => r.plannedLevels[c])].join(","));
+        }
+        pre.textContent = lines.join("\n");
+        pre.hidden = false;
+      }
+    });
+
+    document.querySelector("#seal-form")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      this.clearSealError();
+      const args = {
+        protocolId: form.elements.protocolId.value.trim().toUpperCase(),
+        publicTitle: form.elements.publicTitle.value.trim(),
+        expectedVersion: this.store.benchVersion,
+      };
+      const check = this.checkSealPreregistration(args);
+      if (!check.ok) {
+        const err = document.querySelector("#seal-error");
+        if (err) err.textContent = check.reason;
+        return;
+      }
+      const res = await this.sealPreregistration(args);
+      if (!res.ok) {
+        const err = document.querySelector("#seal-error");
+        if (err) err.textContent = res.reason;
+      }
+    });
+
+    document.querySelector("#private-hypothesis-input")?.addEventListener("input", (e) => {
+      this.store.updatePrivateFactor(null, null, e.target.value);
+      this.renderPrivacyVault();
+    });
+
+    // Custom Factorial Designer form
+    document.querySelector("#custom-design-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const err = document.querySelector("#custom-design-error");
+      if (err) err.textContent = "";
+      const privateLabels = String(form.elements.privateLabels.value || "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = this.createCustomDesign({
+        title: form.elements.title.value.trim(),
+        factors: Number(form.elements.factors.value),
+        fractionPower: Number(form.elements.fractionPower.value),
+        blocks: Number(form.elements.blocks.value),
+        seed: form.elements.seed.value.trim() || undefined,
+        privateLabels,
+      });
+      if (!res.ok && err) {
+        err.textContent = res.reason;
+      } else {
+        const drawer = document.querySelector("#custom-builder-drawer");
+        if (drawer) drawer.open = false;
+      }
+    });
+
+    // Independent Replication & Cross-Lab Comparison controls
+    document.querySelector("#btn-rep-blank")?.addEventListener("click", async () => {
+      const seed = document.querySelector("#bench-rep-seed")?.value.trim() || "lab-b-2027";
+      await this.store.prepareReplicationSheet(seed, "blank");
+      this.renderReplicationPanel();
+    });
+    document.querySelector("#btn-rep-consistent")?.addEventListener("click", async () => {
+      const seed = document.querySelector("#bench-rep-seed")?.value.trim() || "lab-b-consistent";
+      await this.store.prepareReplicationSheet(seed, "consistent");
+      this.renderReplicationPanel();
+    });
+    document.querySelector("#btn-rep-reversal")?.addEventListener("click", async () => {
+      const seed = document.querySelector("#bench-rep-seed")?.value.trim() || "lab-b-reversal";
+      await this.store.prepareReplicationSheet(seed, "reversal");
+      this.renderReplicationPanel();
+    });
+    document.querySelector("#btn-rep-download")?.addEventListener("click", () => {
+      if (!this.store.replicationSheet) return;
+      const s = this.store.replicationSheet;
+      const rows = ["BlindCode,RunID,Block," + s.factorCodes.join(",") + ",Outcome_y"];
+      for (const r of s.runs) {
+        rows.push([r.blindCode, r.runId, r.plannedBlock, ...s.factorCodes.map((c) => r.plannedLevels[c]), r.y ?? ""].join(","));
+      }
+      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${s.protocolId || "fisherlab"}-replication.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // Zero-Key Live Cross-Origin Bridge Audit (explicit visitor consent card before contacting Origin B!)
+    document.querySelector("#btn-live-bridge-audit")?.addEventListener("click", () => {
+      const card = document.querySelector("#bridge-consent-card");
+      const previewEl = document.querySelector("#bridge-consent-text");
+      if (!card || !previewEl) return;
+      const summary = this.store.buildAnonymousAuditSummary();
+      const regHref = document.querySelector("#registry-partner-link")?.href || "";
+      const regHost = regHref ? new URL(regHref).host : "Origin B";
+      previewEl.textContent = `Contact ${regHost} via ActionBridgeClient? Request (${summary.requestPreview.length}/140 chars): "${summary.requestPreview}". Zero API keys and zero local sly_data labels leave your browser.`;
+      card.hidden = false;
+    });
+
+    document.querySelector("#btn-bridge-decline")?.addEventListener("click", () => {
+      const card = document.querySelector("#bridge-consent-card");
+      const out = document.querySelector("#bridge-audit-result");
+      if (card) card.hidden = true;
+      if (out) {
+        out.hidden = false;
+        out.className = "bridge-result";
+        out.textContent = "Visitor declined cross-origin audit. Origin B was not contacted.";
+      }
+    });
+
+    document.querySelector("#btn-bridge-allow")?.addEventListener("click", async () => {
+      const card = document.querySelector("#bridge-consent-card");
+      const out = document.querySelector("#bridge-audit-result");
+      if (card) card.hidden = true;
+      if (!out) return;
+      out.hidden = false;
+      out.className = "bridge-result";
+      out.textContent = "Connecting to Origin B hidden action bridge via MessageChannel…";
+      const regHref = document.querySelector("#registry-partner-link")?.href;
+      if (!regHref) {
+        out.textContent = "Origin B link is missing.";
+        return;
+      }
+      const bridgeUrl = new URL("bridge/action-bridge.html", regHref).href;
+      const summary = this.store.buildAnonymousAuditSummary();
+      const protocolId = summary.protocolId === "UNREGISTERED" ? "FL-COFFEE-2026" : summary.protocolId;
+      const client = new ActionBridgeClient(bridgeUrl, "FisherLab Protocol Registry");
+      try {
+        await client.connect(false);
+        const res = await client.request("execute", {
+          name: "audit_execution",
+          args: {
+            protocolId,
+            droppedRunIds: summary.droppedRunIds,
+            shiftedRuns: summary.shiftedRuns,
+          },
+          requestId: `bench-audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          slyData: {},
+        });
+        const okVerdict = res.verdict === "VERIFIED_COMPLETE";
+        out.className = `bridge-result ${okVerdict ? "bridge-ok" : "bridge-alert"}`;
+        out.textContent = `[Origin B Live Bridge Response — ${new URL(regHref).origin}]\nVerdict: ${res.verdict}\n${res.summary}`
+          + (res.statisticalImpact ? `\nRank: ${res.statisticalImpact.reportedRank} (fullRank: ${res.statisticalImpact.fullRank}) | D-Efficiency: ${res.statisticalImpact.reportedDEfficiency}% (drop ${res.statisticalImpact.dEfficiencyDrop}%)` : "");
+      } catch (error) {
+        out.className = "bridge-result bridge-alert";
+        out.textContent = `Cross-origin bridge call failed (${bridgeUrl}): ${error.message}`;
+      } finally {
+        client.dispose();
+      }
+    });
+
+    // Prompt quick-fill chips for effortless judge exploration
+    for (const chip of document.querySelectorAll(".prompt-chip")) {
+      chip.addEventListener("click", () => {
+        const box = document.querySelector("#ns-input");
+        if (box) {
+          box.value = chip.dataset.prompt || chip.textContent;
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+          box.focus();
+          box.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+    }
+  }
+
+  render() {
+    if (typeof document === "undefined") return;
+    const diag = this.store.diagnose();
+    const analysis = this.store.analyze();
+    this.renderPresetBar();
+    this.renderKpiStrip(diag);
+    this.renderWorkspaceMode(diag);
+    this.renderAliasHeatmap(diag.current);
+    this.renderAnalysisPanel(analysis);
+    this.renderReplicationPanel();
+    this.renderPrivacyVault();
+    this.renderSealCard();
+  }
+
+  renderPresetBar() {
+    const bar = document.querySelector("#preset-bar");
+    if (!bar) return;
+    bar.replaceChildren();
+    for (const p of Object.values(PRESET_CATALOG)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `preset-pill${p.id === this.store.presetId ? " active" : ""}`;
+      btn.textContent = p.label;
+      btn.addEventListener("click", () => {
+        this.store.loadPreset(p.id);
+        this.render();
+      });
+      bar.append(btn);
+    }
+
+    const verEl = document.querySelector("#bench-version-pill");
+    if (verEl) verEl.textContent = `Bench v${this.store.benchVersion} · ${this.store.plan.designFamily}`;
+
+    const undoBtn = document.querySelector("#btn-undo");
+    if (undoBtn) {
+      undoBtn.disabled = this.store.undoStack.length === 0;
+      undoBtn.textContent = this.store.undoStack.length
+        ? `Undo (${this.store.undoStack.length})`
+        : "Undo";
+    }
+
+    const toggleBtn = document.querySelector("#btn-toggle-view");
+    if (toggleBtn) {
+      toggleBtn.textContent = this.store.viewMode === "run_sheet"
+        ? "Switch to Repair Comparison Table"
+        : "Back to Run-Sheet Bench";
+    }
+  }
+
+  renderKpiStrip(diag) {
+    const cur = diag.current;
+    const set = (id, text, cls = "") => {
+      const el = document.querySelector(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = `kpi-val ${cls}`.trim();
+    };
+
+    const sevClass = diag.severity === "intact" ? "ok" : (diag.severity === "degraded" ? "warn" : "bad");
+    set("#kpi-rank", `${cur.rank} / ${cur.requiredRank}${cur.fullRank ? " (Full)" : " (LOST)"}`, cur.fullRank ? "ok" : "bad");
+    set("#kpi-deff", `${cur.dEfficiency}%${diag.dEfficiencyDrop > 0 ? ` (-${diag.dEfficiencyDrop}%)` : ""}`, sevClass);
+    set("#kpi-corr", `${cur.maxPrimaryCorr} (Block: ${cur.maxBlockConfounding})`, cur.maxPrimaryCorr > 0.2 ? "bad" : "ok");
+    set("#kpi-status", diag.severity.toUpperCase().replace("_", " "), sevClass);
+
+    const relEl = document.querySelector("#defining-relation-line");
+    if (relEl) {
+      relEl.textContent = `Defining Relation: ${this.store.plan.definingRelation}`
+        + (this.store.plan.resolution ? ` | Resolution ${this.store.plan.resolution}` : " | Full Factorial (No main/2FI aliasing)")
+        + (this.store.linkedProtocolId ? ` | Registry ID: ${this.store.linkedProtocolId}` : "");
+    }
+  }
+
+  renderWorkspaceMode(diag) {
+    const sheetPanel = document.querySelector("#view-run-sheet");
+    const comparePanel = document.querySelector("#view-repair-compare");
+    if (!sheetPanel || !comparePanel) return;
+
+    const isCompare = this.store.viewMode === "repair_comparison";
+    sheetPanel.hidden = isCompare;
+    comparePanel.hidden = !isCompare;
+
+    if (isCompare) {
+      this.renderRepairComparison(this.store.proposeRepairs());
+    } else {
+      this.renderRunSheet(diag);
+    }
+  }
+
+  renderRunSheet(diag) {
+    const thead = document.querySelector("#run-sheet-head");
+    const tbody = document.querySelector("#run-sheet-body");
+    if (!thead || !tbody) return;
+
+    const codes = this.store.plan.factorCodes;
+    thead.replaceChildren();
+    const hr = document.createElement("tr");
+    for (const h of ["Run", "Blind", "Block", ...codes, this.store.responseLabel, "Status", "Quick Action"]) {
+      const th = document.createElement("th");
+      th.textContent = h;
+      if (this.store.privateFactorMap[h]) {
+        th.title = `Local sly_data: ${this.store.privateFactorMap[h].name} (${this.store.privateFactorMap[h].low} / ${this.store.privateFactorMap[h].high})`;
+      }
+      hr.append(th);
+    }
+    thead.append(hr);
+
+    tbody.replaceChildren();
+    for (const r of this.store.runs) {
+      const tr = document.createElement("tr");
+      if (r.status === "spoiled" || r.status === "dropped") tr.className = "row-bad";
+      else if (r.origin === "repair") tr.className = "row-repair";
+      else if (Number(r.block) !== Number(r.plannedBlock)) tr.className = "row-warn";
+
+      const tdId = document.createElement("td");
+      tdId.className = "mono";
+      tdId.textContent = r.runId + (r.origin === "repair" ? " ★" : "");
+
+      const tdBlind = document.createElement("td");
+      tdBlind.className = "mono muted";
+      tdBlind.textContent = r.blindCode;
+
+      const tdBlk = document.createElement("td");
+      const blkSel = document.createElement("select");
+      blkSel.className = "cell-select";
+      blkSel.setAttribute("aria-label", `Block for ${r.runId}`);
+      for (let b = 1; b <= 4; b += 1) {
+        const opt = document.createElement("option");
+        opt.value = String(b);
+        opt.textContent = `B${b}`;
+        if (Number(r.block) === b) opt.selected = true;
+        blkSel.append(opt);
+      }
+      blkSel.addEventListener("change", () => {
+        this.store.markRunEvent({ runId: r.runId, block: Number(blkSel.value) });
+        this.render();
+      });
+      tdBlk.append(blkSel);
+
+      tr.append(tdId, tdBlind, tdBlk);
+
+      for (const c of codes) {
+        const td = document.createElement("td");
+        td.className = "mono center";
+        const val = r.actualLevels[c];
+        td.textContent = val > 0 ? `+${val}` : String(val);
+        tr.append(td);
+      }
+
+      const tdY = document.createElement("td");
+      const yInput = document.createElement("input");
+      yInput.type = "number";
+      yInput.step = "0.01";
+      yInput.className = "cell-input";
+      yInput.setAttribute("aria-label", `Measurement y for ${r.runId}`);
+      yInput.value = r.y === null || r.y === undefined ? "" : String(r.y);
+      yInput.addEventListener("change", () => {
+        const parsed = yInput.value.trim() === "" ? null : Number(yInput.value);
+        this.store.markRunEvent({
+          runId: r.runId,
+          y: parsed,
+          status: parsed !== null && r.status === "planned" ? "completed" : r.status,
+        });
+        this.render();
+      });
+      tdY.append(yInput);
+
+      const tdSt = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = `status-pill st-${r.status}`;
+      badge.textContent = r.status;
+      tdSt.append(badge);
+
+      const tdAct = document.createElement("td");
+      const actBtn = document.createElement("button");
+      actBtn.type = "button";
+      actBtn.className = "mini-btn";
+      const isBad = r.status === "spoiled" || r.status === "dropped";
+      actBtn.textContent = isBad ? "Restore" : "Spoil Run";
+      actBtn.addEventListener("click", () => {
+        this.store.markRunEvent({
+          runId: r.runId,
+          status: isBad ? (r.y !== null ? "completed" : "planned") : "spoiled",
+        });
+        this.render();
+      });
+      tdAct.append(actBtn);
+
+      tr.append(tdY, tdSt, tdAct);
+      tbody.append(tr);
+    }
+
+    const banner = document.querySelector("#damage-banner");
+    if (banner) {
+      if (diag.needsRepair) {
+        banner.hidden = false;
+        const termsText = diag.affectedTerms.length
+          ? diag.affectedTerms.map((t) => `${t.term}${t.unestimable ? " (RANK LOST)" : ` (VIF ${t.vif ?? "∞"})`}`).join(", ")
+          : "efficiency degraded";
+        banner.textContent = `Damage Detected (${diag.severity.replace("_", " ")}): ${diag.spoiledRunIds.length} spoiled run(s), ${diag.shiftedBlockRunIds.length} block shift(s). Affected terms: ${termsText}. Click "Switch to Repair Comparison Table" to rescue without redoing all ${diag.plannedCount} runs.`;
+      } else {
+        banner.hidden = true;
+      }
+    }
+  }
+
+  renderRepairComparison(proposal) {
+    const container = document.querySelector("#repair-compare-grid");
+    if (!container) return;
+    container.replaceChildren();
+
+    const table = document.createElement("table");
+    table.className = "compare-table";
+
+    const thead = document.createElement("thead");
+    const hRow = document.createElement("tr");
+    const thMetric = document.createElement("th");
+    thMetric.textContent = "Design Integrity Metric";
+    hRow.append(thMetric);
+
+    const thCurrent = document.createElement("th");
+    thCurrent.textContent = "Current Damaged Bench";
+    hRow.append(thCurrent);
+
+    for (const s of proposal.strategies) {
+      const th = document.createElement("th");
+      th.className = s.recommended ? "col-recommended" : "";
+      th.textContent = s.name + (s.recommended ? " ★ Recommended" : "");
+      hRow.append(th);
+    }
+    thead.append(hRow);
+
+    const tbody = document.createElement("tbody");
+    const cur = proposal.diagnosis.current;
+    const rows = [
+      ["Additional Runs Needed", "0", ...proposal.strategies.map((s) => `+${s.runsToAdd} (Total ${s.totalRunsAfter})`)],
+      ["Full Rank Estimable", cur.fullRank ? "Yes" : "NO (Rank Lost)", ...proposal.strategies.map((s) => (s.restoresFullRank ? "Yes (Restored)" : "No"))],
+      ["D-Efficiency (%)", `${cur.dEfficiency}%`, ...proposal.strategies.map((s) => `${s.dEfficiencyAfter}%`)],
+      ["Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...proposal.strategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
+      ["Max Primary Collinearity", String(cur.maxPrimaryCorr), ...proposal.strategies.map((s) => String(s.maxPrimaryCorrAfter))],
+      ["Max 2FI Alias Leakage", String(cur.maxMainAlias ?? "∞"), ...proposal.strategies.map((s) => String(s.maxMainAliasAfter ?? "∞"))],
+      [
+        "Exact Rescue Combinations",
+        "No rescue runs appended",
+        ...proposal.strategies.map((s) =>
+          s.addedRuns
+            .map((r) => `B${r.block}: ` + this.store.plan.factorCodes.map((c) => `${c}${r.plannedLevels[c] > 0 ? "+" : "-"}`).join(""))
+            .join(" ; "),
+        ),
+      ],
+    ];
+
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      r.forEach((cell, idx) => {
+        const td = document.createElement(idx === 0 ? "th" : "td");
+        td.textContent = cell;
+        if (idx > 0) td.className = "mono";
+        tr.append(td);
+      });
+      tbody.append(tr);
+    }
+
+    // Action row with 1-click apply
+    const actRow = document.createElement("tr");
+    const tdLabel = document.createElement("th");
+    tdLabel.textContent = "Action";
+    actRow.append(tdLabel);
+    const tdNone = document.createElement("td");
+    tdNone.textContent = "Keep damaged";
+    actRow.append(tdNone);
+
+    for (const s of proposal.strategies) {
+      const td = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = s.recommended ? "primary-btn" : "secondary-btn";
+      btn.textContent = `Apply +${s.runsToAdd} Rescue Run(s)`;
+      btn.addEventListener("click", () => {
+        this.store.applyRepair({ strategyId: s.id });
+        this.render();
+      });
+      td.append(btn);
+      actRow.append(td);
+    }
+    tbody.append(actRow);
+
+    table.append(thead, tbody);
+    container.append(table);
+  }
+
+  /**
+   * Renders a pure inline SVG correlation & alias heatmap directly from computeAliasMatrix().
+   */
+  renderAliasHeatmap(aliasInfo) {
+    const host = document.querySelector("#alias-heatmap");
+    if (!host) return;
+    host.replaceChildren();
+
+    const terms = aliasInfo.primaryTerms.filter((t) => t !== "Intercept");
+    const n = terms.length;
+    if (n === 0) return;
+
+    // Build symmetric correlation matrix among primary non-intercept terms
+    const corrMap = new Map();
+    for (const c of aliasInfo.primaryCorrelations) {
+      corrMap.set(`${c.termA}|${c.termB}`, c.absCorrelation);
+      corrMap.set(`${c.termB}|${c.termA}`, c.absCorrelation);
+    }
+
+    const cellSize = n > 6 ? 34 : 44;
+    const labelPad = 88;
+    const size = labelPad + n * cellSize + 12;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    svg.setAttribute("width", String(Math.min(size, 380)));
+    svg.setAttribute("height", String(Math.min(size, 380)));
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Primary factor and block collinearity heatmap");
+
+    const shortLabel = (t) => {
+      if (t.startsWith("Block(")) {
+        const inner = t.slice(6, -1).replace(" vs ", "/");
+        return `Blk ${inner}`;
+      }
+      return t;
+    };
+
+    for (let i = 0; i < n; i += 1) {
+      // Row label
+      const rl = document.createElementNS(ns, "text");
+      rl.setAttribute("x", String(labelPad - 8));
+      rl.setAttribute("y", String(labelPad + i * cellSize + cellSize / 2 + 4));
+      rl.setAttribute("text-anchor", "end");
+      rl.setAttribute("font-size", "11");
+      rl.setAttribute("font-family", "ui-monospace, monospace");
+      rl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#b91c1c" : "#141923");
+      rl.textContent = shortLabel(terms[i]);
+      svg.append(rl);
+
+      // Column label
+      const cl = document.createElementNS(ns, "text");
+      cl.setAttribute("x", String(labelPad + i * cellSize + cellSize / 2));
+      cl.setAttribute("y", String(labelPad - 10));
+      cl.setAttribute("text-anchor", "middle");
+      cl.setAttribute("font-size", "11");
+      cl.setAttribute("font-family", "ui-monospace, monospace");
+      cl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#b91c1c" : "#141923");
+      cl.textContent = shortLabel(terms[i]);
+      svg.append(cl);
+
+      for (let j = 0; j < n; j += 1) {
+        const val = i === j ? 1 : (corrMap.get(`${terms[i]}|${terms[j]}`) ?? 0);
+        const rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("x", String(labelPad + j * cellSize + 1));
+        rect.setAttribute("y", String(labelPad + i * cellSize + 1));
+        rect.setAttribute("width", String(cellSize - 2));
+        rect.setAttribute("height", String(cellSize - 2));
+        rect.setAttribute("rx", "4");
+
+        let fill = "#ecfdf5";
+        let txtColor = "#065f46";
+        if (i === j) {
+          fill = aliasInfo.unestimableTerms.includes(terms[i]) ? "#fee2e2" : "#e2e8f0";
+          txtColor = aliasInfo.unestimableTerms.includes(terms[i]) ? "#991b1b" : "#334155";
+        } else if (val >= 0.45) {
+          fill = "#dc2626";
+          txtColor = "#ffffff";
+        } else if (val >= 0.15) {
+          fill = "#f59e0b";
+          txtColor = "#141923";
+        } else if (val > 0.01) {
+          fill = "#fef3c7";
+          txtColor = "#92400e";
+        }
+        rect.setAttribute("fill", fill);
+        svg.append(rect);
+
+        const tv = document.createElementNS(ns, "text");
+        tv.setAttribute("x", String(labelPad + j * cellSize + cellSize / 2));
+        tv.setAttribute("y", String(labelPad + i * cellSize + cellSize / 2 + 4));
+        tv.setAttribute("text-anchor", "middle");
+        tv.setAttribute("font-size", "10");
+        tv.setAttribute("font-family", "ui-monospace, monospace");
+        tv.setAttribute("fill", txtColor);
+        tv.textContent = i === j ? (aliasInfo.unestimableTerms.includes(terms[i]) ? "X" : "1.0") : val.toFixed(2);
+        svg.append(tv);
+      }
+    }
+    host.append(svg);
+
+    const caption = document.querySelector("#alias-caption");
+    if (caption) {
+      const top2fi = aliasInfo.nonZeroAliases.slice(0, 3)
+        .map((a) => `${a.primaryTerm} <-> ${a.secondaryTerm} (${a.coefficient})`)
+        .join(" · ");
+      caption.textContent = top2fi
+        ? `Top 2FI alias leakage: ${top2fi}`
+        : "Zero main-effect confounding with 2-factor interactions (clean orthogonal projection).";
+    }
+  }
+
+  renderAnalysisPanel(res) {
+    const box = document.querySelector("#anova-box");
+    if (!box) return;
+    box.replaceChildren();
+
+    if (!res.ok) {
+      const p = document.createElement("p");
+      p.className = "error-line";
+      p.textContent = res.reason;
+      box.append(p);
+      return;
+    }
+
+    const meta = document.createElement("p");
+    meta.className = "meta-sub";
+    meta.textContent = `Completed runs: ${res.completedCount} | R² = ${res.rSquared} | Residual df = ${res.residual.df}`
+      + (res.rmse !== null ? ` | RMSE = ${res.rmse}` : " | Unreplicated (Lenth PSE active)");
+    box.append(meta);
+
+    const tbl = document.createElement("table");
+    tbl.className = "data-table compact";
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    for (const h of ["Term", "Effect", "SS", "F", "p-value"]) {
+      const th = document.createElement("th");
+      th.textContent = h;
+      hr.append(th);
+    }
+    thead.append(hr);
+    const tbody = document.createElement("tbody");
+    for (const row of res.anova) {
+      const tr = document.createElement("tr");
+      if (row.significant || row.likelyActive) tr.className = "row-sig";
+      const cells = [
+        row.term,
+        row.effect > 0 ? `+${row.effect}` : String(row.effect),
+        row.ss !== null ? String(row.ss) : "—",
+        row.fStat !== null ? String(row.fStat) : "—",
+        row.pValue !== null ? (row.pValue < 0.001 ? "< 0.001" : String(row.pValue)) : (row.likelyActive ? "Active (Lenth)" : "—"),
+      ];
+      cells.forEach((c, idx) => {
+        const td = document.createElement("td");
+        if (idx > 0) td.className = "mono";
+        td.textContent = c;
+        tr.append(td);
+      });
+      tbody.append(tr);
+    }
+    tbl.append(thead, tbody);
+    box.append(tbl);
+
+    if (res.flaggedOutliers?.length) {
+      const alert = document.createElement("div");
+      alert.className = "outlier-alert";
+      const o = res.flaggedOutliers[0];
+      alert.textContent = `Outlier Glitch Flagged: ${o.runId} (y = ${o.y}, fitted = ${o.fitted}, R-student t = ${o.externalStud}, Cook's D = ${o.cooksD}, Bonferroni p = ${o.bonferroniP}).`;
+      if (res.withoutOutliers) {
+        alert.textContent += ` Removing ${res.withoutOutliers.removedRunIds.join(", ")} cuts RMSE from ${res.rmse} to ${res.withoutOutliers.afterRmse}.`;
+      }
+      box.append(alert);
+    }
+  }
+
+  renderReplicationPanel() {
+    const sheetHost = document.querySelector("#replication-table-wrap");
+    const plotHost = document.querySelector("#replication-forest-plot");
+    const verdictEl = document.querySelector("#replication-verdict");
+    const dlBtn = document.querySelector("#btn-rep-download");
+    if (!sheetHost || !plotHost || !verdictEl) return;
+
+    const sheet = this.store.replicationSheet;
+    if (dlBtn) dlBtn.disabled = !sheet;
+    if (!sheet) {
+      sheetHost.replaceChildren();
+      plotHost.replaceChildren();
+      verdictEl.textContent = "Generate a freshly re-randomized blinded replication sheet above, or click 'Load Lab B Replication' to compare Original vs. Replication effect estimates.";
+      verdictEl.className = "meta-sub";
+      return;
+    }
+
+    // Editable blinded Lab B table
+    const tbl = document.createElement("table");
+    tbl.className = "data-table compact";
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    for (const h of ["Blind", "Run", "Blk", ...sheet.factorCodes, "Lab B y"]) {
+      const th = document.createElement("th");
+      th.textContent = h;
+      hr.append(th);
+    }
+    thead.append(hr);
+    const tbody = document.createElement("tbody");
+    for (const r of sheet.runs) {
+      const tr = document.createElement("tr");
+      const baseCells = [r.blindCode, r.runId, `B${r.plannedBlock}`, ...sheet.factorCodes.map((c) => (r.plannedLevels[c] > 0 ? "+1" : "-1"))];
+      baseCells.forEach((v) => {
+        const td = document.createElement("td");
+        td.className = "mono";
+        td.textContent = v;
+        tr.append(td);
+      });
+      const tdY = document.createElement("td");
+      const inp = document.createElement("input");
+      inp.type = "number";
+      inp.step = "0.01";
+      inp.className = "cell-input";
+      inp.value = r.y === null || r.y === undefined ? "" : String(r.y);
+      inp.setAttribute("aria-label", `Replication outcome for ${r.blindCode}`);
+      inp.addEventListener("change", () => {
+        this.store.updateReplicationOutcome(r.runId, inp.value.trim() === "" ? null : Number(inp.value));
+        this.renderReplicationPanel();
+      });
+      tdY.append(inp);
+      tr.append(tdY);
+      tbody.append(tr);
+    }
+    tbl.append(thead, tbody);
+    sheetHost.replaceChildren(tbl);
+
+    // SVG Effect-Comparison Forest Plot (Original Lab vs. Lab B)
+    const comp = this.store.replicationComparison;
+    plotHost.replaceChildren();
+    if (!comp || !comp.ok) {
+      verdictEl.textContent = comp?.reason || "Enter at least 3 Lab B outcomes to compute cross-lab effect agreement.";
+      verdictEl.className = "meta-sub";
+      return;
+    }
+
+    const ok = comp.verdict === "CONSISTENT_DIRECTIONS";
+    verdictEl.className = `rep-verdict ${ok ? "ok" : "bad"}`;
+    verdictEl.textContent = `Replication Verdict: ${comp.verdict} (${comp.signMatches}/${comp.sharedTerms} factor signs consistent, ${comp.signReversals} sign reversal(s)).`;
+
+    const rows = comp.rows;
+    const maxAbs = Math.max(1, ...rows.flatMap((r) => [Math.abs(r.originalEffect), Math.abs(r.replicationEffect)]));
+    const width = 460;
+    const rowH = 40;
+    const padL = 52;
+    const padR = 24;
+    const padT = 28;
+    const height = padT + rows.length * rowH + 24;
+    const zeroX = padL + (width - padL - padR) / 2;
+    const halfSpan = (width - padL - padR) / 2 - 10;
+    const scaleX = (val) => zeroX + (val / maxAbs) * halfSpan;
+
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("width", "100%");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Original vs Replication effect comparison chart");
+
+    // Legend
+    const leg1 = document.createElementNS(ns, "text");
+    leg1.setAttribute("x", String(padL));
+    leg1.setAttribute("y", "16");
+    leg1.setAttribute("font-size", "11");
+    leg1.setAttribute("fill", "#1d4ed8");
+    leg1.setAttribute("font-weight", "600");
+    leg1.textContent = "■ Original Lab";
+    const leg2 = document.createElementNS(ns, "text");
+    leg2.setAttribute("x", String(padL + 115));
+    leg2.setAttribute("y", "16");
+    leg2.setAttribute("font-size", "11");
+    leg2.setAttribute("fill", "#047857");
+    leg2.setAttribute("font-weight", "600");
+    leg2.textContent = "■ Lab B (Consistent)";
+    const leg3 = document.createElementNS(ns, "text");
+    leg3.setAttribute("x", String(padL + 255));
+    leg3.setAttribute("y", "16");
+    leg3.setAttribute("font-size", "11");
+    leg3.setAttribute("fill", "#b91c1c");
+    leg3.setAttribute("font-weight", "600");
+    leg3.textContent = "■ Sign Reversal";
+    svg.append(leg1, leg2, leg3);
+
+    // Zero axis line
+    const axis = document.createElementNS(ns, "line");
+    axis.setAttribute("x1", String(zeroX));
+    axis.setAttribute("x2", String(zeroX));
+    axis.setAttribute("y1", String(padT - 4));
+    axis.setAttribute("y2", String(height - 14));
+    axis.setAttribute("stroke", "#94a3b8");
+    axis.setAttribute("stroke-dasharray", "3 3");
+    svg.append(axis);
+
+    rows.forEach((r, idx) => {
+      const yBase = padT + idx * rowH;
+      const lbl = document.createElementNS(ns, "text");
+      lbl.setAttribute("x", String(padL - 8));
+      lbl.setAttribute("y", String(yBase + 20));
+      lbl.setAttribute("text-anchor", "end");
+      lbl.setAttribute("font-size", "12");
+      lbl.setAttribute("font-family", "ui-monospace, monospace");
+      lbl.setAttribute("fill", "#141923");
+      lbl.textContent = r.term;
+      svg.append(lbl);
+
+      // Original bar
+      const ox = scaleX(r.originalEffect);
+      const origRect = document.createElementNS(ns, "rect");
+      origRect.setAttribute("x", String(Math.min(zeroX, ox)));
+      origRect.setAttribute("y", String(yBase + 6));
+      origRect.setAttribute("width", String(Math.max(2, Math.abs(ox - zeroX))));
+      origRect.setAttribute("height", "10");
+      origRect.setAttribute("rx", "2");
+      origRect.setAttribute("fill", "#1d4ed8");
+      svg.append(origRect);
+
+      // Replication bar
+      const rx = scaleX(r.replicationEffect);
+      const repRect = document.createElementNS(ns, "rect");
+      repRect.setAttribute("x", String(Math.min(zeroX, rx)));
+      repRect.setAttribute("y", String(yBase + 19));
+      repRect.setAttribute("width", String(Math.max(2, Math.abs(rx - zeroX))));
+      repRect.setAttribute("height", "10");
+      repRect.setAttribute("rx", "2");
+      repRect.setAttribute("fill", r.sameSign ? "#047857" : "#b91c1c");
+      svg.append(repRect);
+    });
+    plotHost.append(svg);
+  }
+
+  renderPrivacyVault() {
+    const list = document.querySelector("#sly-factor-list");
+    const hypInput = document.querySelector("#private-hypothesis-input");
+    const preview = document.querySelector("#outbound-preview");
+    if (!list || !preview) return;
+
+    if (hypInput && document.activeElement !== hypInput) {
+      hypInput.value = this.store.privateHypothesis;
+    }
+
+    list.replaceChildren();
+    for (const [code, info] of Object.entries(this.store.privateFactorMap)) {
+      const row = document.createElement("div");
+      row.className = "vault-row";
+      const badge = document.createElement("span");
+      badge.className = "mono-badge";
+      badge.textContent = code;
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = info.name;
+      inp.setAttribute("aria-label", `Private local label for factor ${code}`);
+      inp.addEventListener("change", () => {
+        this.store.updatePrivateFactor(code, inp.value);
+        this.renderPrivacyVault();
+      });
+      row.append(badge, inp);
+      list.append(row);
+    }
+
+    const boundary = this.store.buildAnonymousAuditSummary();
+    preview.textContent = `Outbound peer request (${boundary.requestPreview.length}/140 chars):\n"${boundary.requestPreview}"\nStripped local sly_data: ${boundary.privateFieldsStripped.length} private fields stay in browser.`;
+  }
+
+  renderSealCard() {
+    const form = document.querySelector("#seal-form");
+    const receiptBox = document.querySelector("#seal-receipt");
+    if (form) {
+      if (!form.elements.protocolId.value) {
+        form.elements.protocolId.value = this.store.linkedProtocolId || `FL-${this.store.presetId.toUpperCase().slice(0, 10)}`;
+      }
+      if (!form.elements.publicTitle.value) {
+        form.elements.publicTitle.value = this.store.plan.title;
+      }
+    }
+    if (receiptBox && this.store.lastSealReceipt) {
+      const r = this.store.lastSealReceipt;
+      receiptBox.className = "receipt-box visible";
+      receiptBox.textContent = `Sealed ${r.protocolId} (${r.designFamily}) — SHA-256: ${r.commitmentSha256}`;
+    }
+  }
+}
+
+export class App {
+  static page = new BenchPage();
+}
+
+if (typeof document !== "undefined") {
+  App.page.init();
+}

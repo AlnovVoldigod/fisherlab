@@ -1,0 +1,438 @@
+// Pure data & cryptographic protocol store for FisherLab Protocol Registry (Origin B).
+// Zero DOM dependencies so both the main page and bridge/bridge-actions.js share one source of truth.
+
+import {
+  generateFactorialPlan,
+  generateReplicationSheet,
+  createPublicProtocolEnvelope,
+  verifyProtocolIntegrity,
+  auditExecutionAgainstProtocol,
+  compareReplicationEffects,
+  STANDARD_FRACTIONS,
+} from "./core/index.mjs";
+
+const STORAGE_KEY = "fisherlab_protocol_registry_v1";
+
+const SEED_SPECS = [
+  {
+    protocolId: "FL-COFFEE-2026",
+    publicTitle: "2^3 Blocked Extraction Protocol (Anonymous Factors A, B, C)",
+    domainTag: "physical-formulation",
+    factors: 3,
+    fractionPower: 0,
+    replicates: 1,
+    blocks: 2,
+    seed: "coffee-extraction-2026",
+    createdAt: "2026-12-20",
+    baselineEffects: [
+      { term: "A", effect: 1.82 },
+      { term: "B", effect: 0.95 },
+      { term: "C", effect: -0.64 },
+      { term: "A:B", effect: 0.38 },
+    ],
+  },
+  {
+    protocolId: "FL-SCREEN-73",
+    publicTitle: "2^(7-3) Res IV Screening Protocol (doe-paper Benchmark)",
+    domainTag: "industrial-screening",
+    factors: 7,
+    fractionPower: 3,
+    generators: ["E=ABC", "F=BCD", "G=ACD"],
+    replicates: 1,
+    blocks: 1,
+    seed: "doe-paper-q1-benchmark",
+    createdAt: "2026-12-20",
+    baselineEffects: [
+      { term: "A", effect: 6.4 },
+      { term: "B", effect: -2.1 },
+      { term: "C", effect: 9.8 },
+      { term: "D", effect: 0.4 },
+      { term: "E", effect: -5.2 },
+      { term: "F", effect: 1.1 },
+      { term: "G", effect: 0.3 },
+    ],
+  },
+  {
+    protocolId: "FL-LLM-EVAL-2026",
+    publicTitle: "2^3 Prompt x Temperature x Format Eval Protocol",
+    domainTag: "llm-evaluation",
+    factors: 3,
+    fractionPower: 0,
+    replicates: 1,
+    blocks: 1,
+    seed: "llm-eval-bench-2026",
+    createdAt: "2026-12-21",
+    baselineEffects: [
+      { term: "A", effect: 12.5 },
+      { term: "B", effect: -6.2 },
+      { term: "C", effect: 8.4 },
+      { term: "A:C", effect: 4.1 },
+    ],
+  },
+];
+
+export class RegistryStore {
+  constructor(options = {}) {
+    this.useStorage = options.useStorage ?? (typeof globalThis.localStorage !== "undefined");
+    this.version = 1;
+    this.readyPromise = null;
+    this.protocols = new Map();
+    this.baselineEffects = new Map();
+    this.lastAudit = null;
+    this.lastLockReceipt = null;
+  }
+
+  async ensureReady() {
+    if (!this.readyPromise) {
+      this.readyPromise = this._init();
+    }
+    await this.readyPromise;
+    return this;
+  }
+
+  async _init() {
+    for (const spec of SEED_SPECS) {
+      const plan = generateFactorialPlan({
+        title: spec.publicTitle,
+        factors: spec.factors,
+        fractionPower: spec.fractionPower,
+        generators: spec.generators,
+        replicates: spec.replicates,
+        blocks: spec.blocks,
+        seed: spec.seed,
+      });
+      const envelope = await createPublicProtocolEnvelope(plan, {
+        protocolId: spec.protocolId,
+        publicTitle: spec.publicTitle,
+        domainTag: spec.domainTag,
+        createdAt: spec.createdAt,
+      });
+      this.protocols.set(spec.protocolId, {
+        ...envelope,
+        source: "seeded",
+      });
+      this.baselineEffects.set(spec.protocolId, spec.baselineEffects);
+    }
+
+    if (this.useStorage) {
+      try {
+        const raw = globalThis.localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (Array.isArray(saved.locked)) {
+            for (const item of saved.locked) {
+              if (item && item.protocolId && !this.protocols.has(item.protocolId)) {
+                this.protocols.set(item.protocolId, { ...item, source: "locked" });
+              }
+            }
+          }
+          if (Number.isInteger(saved.version) && saved.version > this.version) {
+            this.version = saved.version;
+          }
+        }
+      } catch {
+        // Ignore corrupt localStorage and continue with clean seeded records.
+      }
+    }
+  }
+
+  _persist() {
+    if (!this.useStorage) return;
+    try {
+      const locked = Array.from(this.protocols.values()).filter((p) => p.source === "locked");
+      globalThis.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ version: this.version, locked }),
+      );
+    } catch {
+      // Non-fatal in private browsing modes.
+    }
+  }
+
+  listProtocols() {
+    const items = Array.from(this.protocols.values()).map((p) => ({
+      protocolId: p.protocolId,
+      title: p.title,
+      domainTag: p.domainTag,
+      designFamily: p.designFamily,
+      factors: p.factors,
+      fractionPower: p.fractionPower,
+      factorCodes: p.factorCodes,
+      blocks: p.blocks,
+      plannedRunCount: p.plannedRuns.length,
+      resolution: p.resolution,
+      definingRelation: p.definingRelation,
+      commitmentSha256: p.commitmentSha256,
+      createdAt: p.createdAt,
+      source: p.source,
+    }));
+    return {
+      ok: true,
+      registryVersion: this.version,
+      count: items.length,
+      protocols: items,
+    };
+  }
+
+  getProtocol(protocolId) {
+    const cleanId = String(protocolId ?? "").trim();
+    const proto = this.protocols.get(cleanId);
+    if (!proto) {
+      return {
+        ok: false,
+        field: "protocolId",
+        reason: `Protocol "${cleanId}" was not found in the registry. Available IDs: ${Array.from(this.protocols.keys()).join(", ")}.`,
+      };
+    }
+    return {
+      ok: true,
+      protocol: {
+        ...proto,
+        plannedRuns: proto.plannedRuns.map((r) => ({ ...r, plannedLevels: { ...r.plannedLevels } })),
+      },
+      baselineEffects: this.baselineEffects.get(cleanId) ?? [],
+    };
+  }
+
+  async auditExecution(args = {}) {
+    await this.ensureReady();
+    const cleanId = String(args.protocolId ?? "").trim();
+    const proto = this.protocols.get(cleanId);
+    if (!proto) {
+      return {
+        ok: false,
+        field: "protocolId",
+        reason: `Protocol "${cleanId}" is not registered. Available IDs: ${Array.from(this.protocols.keys()).join(", ")}.`,
+      };
+    }
+
+    // Optional SHA-256 cross-check (detects 1-byte protocol tampering between sites)
+    const suppliedHash = args.reportedSha256 ? String(args.reportedSha256).trim().toLowerCase() : null;
+    if (suppliedHash && suppliedHash !== proto.commitmentSha256) {
+      const report = {
+        ok: true,
+        protocolId: proto.protocolId,
+        verdict: "TAMPERED_PROTOCOL",
+        integrity: {
+          valid: false,
+          expectedSha256: proto.commitmentSha256,
+          recomputedSha256: suppliedHash,
+          reason: "Submitted SHA-256 does not match the preregistered protocol commitment.",
+        },
+        plannedCount: proto.plannedRuns.length,
+        missingRuns: [],
+        blockDrifts: [],
+        offTargetRuns: [],
+        extraRuns: [],
+        summary: `TAMPER DETECTED: Submitted commitment ${suppliedHash.slice(0, 8)}…${suppliedHash.slice(-8)} does not match locked commitment ${proto.commitmentSha256.slice(0, 8)}…${proto.commitmentSha256.slice(-8)}.`,
+      };
+      this.lastAudit = report;
+      return report;
+    }
+
+    let reportedRuns;
+    if (Array.isArray(args.reportedRuns) && args.reportedRuns.length > 0) {
+      reportedRuns = args.reportedRuns;
+    } else {
+      const droppedSet = new Set(
+        Array.isArray(args.droppedRunIds)
+          ? args.droppedRunIds.map((id) => String(id).trim().toUpperCase())
+          : [],
+      );
+      const shiftMap = new Map();
+      if (Array.isArray(args.shiftedRuns)) {
+        for (const s of args.shiftedRuns) {
+          if (s && s.runId && Number.isInteger(Number(s.actualBlock))) {
+            shiftMap.set(String(s.runId).trim().toUpperCase(), Number(s.actualBlock));
+          }
+        }
+      }
+      reportedRuns = proto.plannedRuns
+        .filter((r) => !droppedSet.has(r.runId))
+        .map((r) => ({
+          runId: r.runId,
+          plannedBlock: r.plannedBlock,
+          block: shiftMap.has(r.runId) ? shiftMap.get(r.runId) : r.plannedBlock,
+          plannedLevels: { ...r.plannedLevels },
+          actualLevels: { ...r.plannedLevels },
+          status: "completed",
+        }));
+    }
+
+    const { source: _ignore, ...envelope } = proto;
+    const report = await auditExecutionAgainstProtocol(envelope, reportedRuns);
+    this.lastAudit = report;
+    return report;
+  }
+
+  compareReplication(args = {}) {
+    const cleanId = String(args.protocolId ?? "").trim();
+    const proto = this.protocols.get(cleanId);
+    if (!proto) {
+      return {
+        ok: false,
+        field: "protocolId",
+        reason: `Protocol "${cleanId}" is not registered.`,
+      };
+    }
+    const orig = Array.isArray(args.originalEffects) && args.originalEffects.length > 0
+      ? args.originalEffects
+      : (this.baselineEffects.get(cleanId) ?? []);
+    const rep = Array.isArray(args.replicationEffects) ? args.replicationEffects : [];
+    if (orig.length === 0 || rep.length === 0) {
+      return {
+        ok: false,
+        field: "replicationEffects",
+        reason: "Provide at least one replication effect entry ({term, effect}) to compare against the registered baseline.",
+      };
+    }
+    const result = compareReplicationEffects(orig, rep);
+    return {
+      ...result,
+      protocolId: cleanId,
+      designFamily: proto.designFamily,
+    };
+  }
+
+  buildReplicationSheet(protocolId, replicateSeed = "replication-lab-b") {
+    const cleanId = String(protocolId ?? "").trim();
+    const proto = this.protocols.get(cleanId);
+    if (!proto) {
+      return {
+        ok: false,
+        field: "protocolId",
+        reason: `Protocol "${cleanId}" is not registered.`,
+      };
+    }
+    const sheet = generateReplicationSheet(proto, String(replicateSeed || "replication-lab-b"));
+    return {
+      ok: true,
+      ...sheet,
+      commitmentSha256: proto.commitmentSha256,
+    };
+  }
+
+  checkLockProtocol(args = {}) {
+    const expectedVersion = Number(args.expectedVersion);
+    if (!Number.isInteger(expectedVersion) || expectedVersion !== this.version) {
+      return {
+        ok: false,
+        field: "expectedVersion",
+        reason: `Registry version mismatch (expected ${this.version}, got ${args.expectedVersion}). Read the registry list first and pass the current registryVersion.`,
+      };
+    }
+    const rawSlug = String(args.proposalSlug ?? args.newProtocolId ?? args.protocolId ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+    const protocolId = rawSlug.length >= 3 ? rawSlug.slice(0, 32) : "";
+    if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(protocolId)) {
+      return {
+        ok: false,
+        field: "proposalSlug",
+        reason: "proposalSlug must contain 3 to 32 uppercase letters, digits, hyphens, or underscores (e.g., FL-DEMO-01).",
+      };
+    }
+    if (this.protocols.has(protocolId)) {
+      return {
+        ok: false,
+        field: "proposalSlug",
+        reason: `Protocol "${protocolId}" is already locked in the registry and cannot be overwritten.`,
+      };
+    }
+    const title = String(args.title ?? "").trim();
+    if (title.length < 4 || title.length > 120) {
+      return {
+        ok: false,
+        field: "title",
+        reason: "title must be between 4 and 120 characters and must stay anonymous (no personal names or secrets).",
+      };
+    }
+    const factors = Number(args.factors);
+    const fractionPower = Number(args.fractionPower ?? 0);
+    const blocks = Number(args.blocks ?? 1);
+    if (!Number.isInteger(factors) || factors < 2 || factors > 7) {
+      return {
+        ok: false,
+        field: "factors",
+        reason: "factors must be an integer between 2 and 7.",
+      };
+    }
+    if (!Number.isInteger(fractionPower) || fractionPower < 0 || factors - fractionPower < 2) {
+      return {
+        ok: false,
+        field: "fractionPower",
+        reason: `fractionPower ${fractionPower} is not valid for ${factors} factors.`,
+      };
+    }
+    if (fractionPower > 0 && !STANDARD_FRACTIONS[`${factors}-${fractionPower}`]) {
+      return {
+        ok: false,
+        field: "fractionPower",
+        reason: `Unsupported fractional design 2^(${factors}-${fractionPower}).`,
+      };
+    }
+    if (!Number.isInteger(blocks) || blocks < 1 || blocks > 4) {
+      return {
+        ok: false,
+        field: "blocks",
+        reason: "blocks must be an integer between 1 and 4.",
+      };
+    }
+    const seed = String(args.seed ?? `${protocolId}-seed`).trim();
+    const previewPlan = generateFactorialPlan({
+      title,
+      factors,
+      fractionPower,
+      blocks,
+      seed,
+    });
+    return {
+      ok: true,
+      normalized: {
+        protocolId,
+        title,
+        domainTag: String(args.domainTag ?? "custom-experiment").trim() || "custom-experiment",
+        factors,
+        fractionPower,
+        blocks,
+        seed,
+        designFamily: previewPlan.designFamily,
+        plannedRunCount: previewPlan.runs.length,
+        definingRelation: previewPlan.definingRelation,
+        resolution: previewPlan.resolution,
+      },
+      previewPlan,
+    };
+  }
+
+  async lockProtocol(args = {}) {
+    await this.ensureReady();
+    const check = this.checkLockProtocol(args);
+    if (!check.ok) return check;
+
+    const { normalized, previewPlan } = check;
+    const envelope = await createPublicProtocolEnvelope(previewPlan, {
+      protocolId: normalized.protocolId,
+      publicTitle: normalized.title,
+      domainTag: normalized.domainTag,
+    });
+    const verified = await verifyProtocolIntegrity(envelope);
+    const record = { ...envelope, source: "locked" };
+    this.protocols.set(normalized.protocolId, record);
+    this.version += 1;
+    this._persist();
+
+    const receipt = {
+      ok: true,
+      protocolId: record.protocolId,
+      title: record.title,
+      designFamily: record.designFamily,
+      plannedRunCount: record.plannedRuns.length,
+      definingRelation: record.definingRelation,
+      commitmentSha256: record.commitmentSha256,
+      integrityVerified: verified.valid,
+      registryVersion: this.version,
+      lockedAt: record.createdAt,
+    };
+    this.lastLockReceipt = receipt;
+    return receipt;
+  }
+}
