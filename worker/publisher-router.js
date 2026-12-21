@@ -82,15 +82,21 @@ function buildOpenAiPayload({ content, toolCalls, model, stream }) {
   };
 }
 
+function canonicalizeValue(v) {
+  if (v === null || v === undefined) return "";
+  if (Array.isArray(v)) return v.map(canonicalizeValue);
+  if (typeof v === "object") {
+    const out = {};
+    for (const k of Object.keys(v).sort()) out[k] = canonicalizeValue(v[k]);
+    return out;
+  }
+  return String(v).trim();
+}
+
 function canonicalizeArgs(raw) {
   try {
     const obj = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {});
-    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
-      const sorted = {};
-      for (const k of Object.keys(obj).sort()) sorted[k] = obj[k];
-      return JSON.stringify(sorted);
-    }
-    return JSON.stringify(obj);
+    return JSON.stringify(canonicalizeValue(obj));
   } catch {
     return String(raw || "").trim();
   }
@@ -99,6 +105,7 @@ function canonicalizeArgs(raw) {
 function priorToolHistory(rawMessages = []) {
   const seenSig = new Set();
   const countByName = new Map();
+  let lastSucceededToolName = null;
   for (const m of rawMessages) {
     if (m?.role === "assistant" && Array.isArray(m.tool_calls)) {
       for (const tc of m.tool_calls) {
@@ -109,9 +116,13 @@ function priorToolHistory(rawMessages = []) {
           countByName.set(name, (countByName.get(name) || 0) + 1);
         }
       }
+    } else if (m?.role === "tool") {
+      const txt = typeof m.content === "string" ? m.content : JSON.stringify(m.content || "");
+      const ok = !txt.includes('"ok":false') && !txt.startsWith("Error from");
+      if (ok && m.name) lastSucceededToolName = m.name;
     }
   }
-  return { seenSig, countByName };
+  return { seenSig, countByName, lastSucceededToolName };
 }
 
 function flattenForSynthesis(normalizedMessages = []) {
@@ -250,12 +261,14 @@ export default {
       // Guard against Workers AI Llama 3.3 repeating already-executed tool calls
       // after receiving a role:"tool" result: synthesize the final answer directly from grounded tool outputs.
       if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-        const { seenSig, countByName } = priorToolHistory(body.messages);
+        const { seenSig, countByName, lastSucceededToolName } = priorToolHistory(body.messages);
         const SINGLE_CALL_PARTNERS = new Set(["protocol_registry", "trial_desk"]);
+        const MULTI_STEP_TOOLS = new Set(["website_mark_run_event"]);
         const isLoop = toolCalls.every((tc) => {
           const name = tc?.function?.name || tc?.name || "";
           const args = canonicalizeArgs(tc?.function?.arguments ?? tc?.arguments ?? "{}");
           return seenSig.has(`${name}|${args}`)
+            || (!MULTI_STEP_TOOLS.has(name) && lastSucceededToolName === name)
             || (SINGLE_CALL_PARTNERS.has(name) && (countByName.get(name) || 0) >= 1)
             || (countByName.get(name) || 0) >= 3;
         });
