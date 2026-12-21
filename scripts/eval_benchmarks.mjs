@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Reproducible Labeled Evaluation Suite for FisherLab (24 Ground-Truth Cases)
+// Reproducible Labeled Evaluation Suite for FisherLab (28 Ground-Truth Cases)
+// Note: Overlaps in scope with unit tests in packages/doe-repair-core/test/ and sites/*/tests/ — do not sum counts.
 // Measures:
 //   A) 4 textbook benchmark queries from cognizant-ai-labs/doe-paper
 //   B) 12 labeled cross-origin audit, tamper, clean-control, and fail-closed refusal cases
@@ -137,11 +138,70 @@ const repairSpecs = [
   { id: "REP-06", label: "Blocked 2^(4-1) Polymer: Empty Block 2 (R05-R08 lost -> rank 3/6; +3 rescues rank vs +4 exact)", preset: "polymer_res4", spoil: ["R05", "R06", "R07", "R08"], shifts: [], expectedRegime: "fewer_runs_rank_recovery" },
   { id: "REP-07", label: "doe-paper 2^(7-3) Res IV: 2 runs spoiled + unplanned Block 2 (same +2 cost: D-eff +2.88%, VIF 2.4->1.16)", preset: "screening_73", spoil: ["R02", "R09"], shifts: [{ runId: "R14", block: 2 }, { runId: "R15", block: 2 }], expectedRegime: "optimizer_gain" },
   { id: "REP-08", label: "Undo/VIF & Replication Switch Integrity: Undo restores exact VIF; switching to FL-SCREEN-73 clears Lab B", preset: "coffee_blocked", undoCheck: true, expectedRegime: "undo_consistency" },
+  { id: "REP-09", label: "Unplanned Block 3 (Espresso R01 -> B3): locked 5-col model kept separate from 6-col expanded model (no bogus delta)", preset: "coffee_blocked", unplannedB3Check: true, expectedRegime: "unplanned_block_locked" },
+  { id: "REP-10", label: "4-Block Repair Dominance (2^3, 4 blk, 4 rep, seed 'ordinary test', drop R01): Exact +1 wins, never worse +2", preset: "coffee_blocked", ordinaryTestCheck: true, expectedRegime: "pareto_dominance" },
+  { id: "REP-11", label: "4-Block Generator Full Rank (2^3, 4 blk, 1 rep -> 7/7) & Impossible 2^2 4-blk refused fail-closed", preset: "coffee_blocked", fourBlockGenCheck: true, expectedRegime: "full_rank_generator" },
+  { id: "REP-12", label: "All Runs Lost (rec=null), Inseparable Pairs (A=B, C=Block), & Planned-y Count Parity (7===7)", preset: "coffee_blocked", edgeParityCheck: true, expectedRegime: "edge_integrity" },
 ];
 
 for (const r of repairSpecs) {
   const s = new BenchStore();
   s.loadPreset(r.preset);
+  if (r.unplannedB3Check) {
+    s.markRunEvent({ runId: "R01", block: 3 });
+    const d = s.diagnose();
+    const aud = await reg.auditExecution({ protocolId: "FL-COFFEE-2026", shiftedRuns: [{ runId: "R01", actualBlock: 3 }] });
+    const pass = d.current.requiredRank === 5 && d.current.dEfficiencyComparable === false && d.dEfficiencyDrop === null
+      && d.expandedBlockModel?.requiredRank === 6
+      && aud.modelStatus === "UNPLANNED_BLOCK_MODEL_SHIFT"
+      && aud.statisticalImpact.requiredRank === 5 && aud.statisticalImpact.dEfficiencyComparable === false;
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    continue;
+  }
+  if (r.ordinaryTestCheck) {
+    const pOrd = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 4, seed: "ordinary test" });
+    const rOrd = pOrd.runs.map((run, i) => (i === 0 ? { ...run, status: "spoiled" } : { ...run, status: "completed", y: 50 + i }));
+    const propOrd = proposeRepairStrategies(pOrd, rOrd);
+    const ex = propOrd.strategies.find((x) => x.id === "exact_rerun");
+    const dp = propOrd.strategies.find((x) => x.id === "d_optimal_rescue");
+    const pass = propOrd.recommendedId === "exact_rerun" && ex.runsToAdd === 1 && dp.runsToAdd === 1 && ex.dEfficiencyAfter === dp.dEfficiencyAfter;
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    continue;
+  }
+  if (r.fourBlockGenCheck) {
+    const p4 = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 1, seed: "eval-4blk" });
+    const d4 = diagnoseRunSheet(p4, p4.runs);
+    let impossibleRefused = false;
+    try { generateFactorialPlan({ factors: 2, fractionPower: 0, blocks: 4, replicates: 1 }); } catch { impossibleRefused = true; }
+    const pass = d4.current.rank === 7 && d4.current.requiredRank === 7 && d4.current.fullRank && impossibleRefused;
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    continue;
+  }
+  if (r.edgeParityCheck) {
+    // All runs lost
+    const sAll = new BenchStore();
+    for (const run of sAll.runs) sAll.markRunEvent({ runId: run.runId, status: "spoiled" });
+    const propAll = sAll.proposeRepairs();
+    // Inseparable A=B and C=Block
+    const pairs = [
+      { runId: "R1", block: 1, plannedBlock: 1, actualLevels: { A: -1, B: -1, C: -1 }, plannedLevels: { A: -1, B: -1, C: -1 }, status: "completed" },
+      { runId: "R2", block: 1, plannedBlock: 1, actualLevels: { A: 1, B: 1, C: -1 }, plannedLevels: { A: 1, B: 1, C: -1 }, status: "completed" },
+      { runId: "R3", block: 2, plannedBlock: 2, actualLevels: { A: -1, B: -1, C: 1 }, plannedLevels: { A: -1, B: -1, C: 1 }, status: "completed" },
+      { runId: "R4", block: 2, plannedBlock: 2, actualLevels: { A: 1, B: 1, C: 1 }, plannedLevels: { A: 1, B: 1, C: 1 }, status: "completed" },
+    ];
+    const dPairs = diagnoseRunSheet(s.plan, pairs);
+    const rels = (dPairs.current.linearDependencies || []).map((x) => x.relation);
+    // Planned status with numeric y
+    const sPY = new BenchStore();
+    sPY.markRunEvent({ runId: "R01", status: "planned" });
+    const dPY = sPY.diagnose();
+    const aPY = sPY.analyze();
+    const pass = propAll.recommendedId === null
+      && rels.includes("A = B") && rels.includes("Block(2 vs 1) = C")
+      && dPY.measuredCount === 7 && aPY.completedCount === 7;
+    results.repair.push({ id: r.id, label: r.label, regime: r.expectedRegime, pass, undo1VifMatch: pass, undo2Clean: true });
+    continue;
+  }
   if (r.undoCheck) {
     const base = s.diagnose();
     await s.prepareReplicationSheet("eval-rep", "reversal");
@@ -183,8 +243,10 @@ for (const r of repairSpecs) {
   const dOpt = prop.strategies.find((x) => x.id === "d_optimal_rescue");
   const applied = applyRepairStrategy(s.runs, dOpt);
   const postDiag = diagnoseRunSheet(s.plan, applied);
+  const postActive = postDiag.unplannedBlockAdded && postDiag.expandedBlockModel ? postDiag.expandedBlockModel : postDiag.current;
+  const diagActive = diag.unplannedBlockAdded && diag.expandedBlockModel ? diag.expandedBlockModel : diag.current;
 
-  let regimeMatch = postDiag.current.fullRank && postDiag.current.dEfficiency >= diag.current.dEfficiency;
+  let regimeMatch = postActive.fullRank && postActive.dEfficiency >= diagActive.dEfficiency;
   if (r.expectedRegime === "true_parity") {
     regimeMatch = regimeMatch && prop.parityWithExact === true && prop.recommendedId === "exact_rerun";
   } else if (r.expectedRegime === "empty_block_locked") {
@@ -242,7 +304,7 @@ const summary = {
 if (asJson) {
   console.log(JSON.stringify({ summary, results }, null, 2));
 } else {
-  console.log("=== FisherLab Labeled Evaluation Suite (24 Ground-Truth Cases) ===");
+  console.log(`=== FisherLab Labeled Evaluation Suite (${summary.totalCases} Ground-Truth Cases) ===`);
   console.log(`Overall: ${summary.passedCases}/${summary.totalCases} PASS`);
   console.log(`  A) doe-paper textbook benchmarks:  ${summary.textbookPassed}`);
   console.log(`  B) Audit TPR (missing/drift/tamper): ${summary.auditTruePositiveRate}`);

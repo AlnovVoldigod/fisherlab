@@ -395,13 +395,18 @@ export class RegistryStore {
       };
     }
     const seed = String(args.seed ?? `${protocolId}-seed`).trim();
-    const previewPlan = generateFactorialPlan({
-      title,
-      factors,
-      fractionPower,
-      blocks,
-      seed,
-    });
+    let previewPlan;
+    try {
+      previewPlan = generateFactorialPlan({
+        title,
+        factors,
+        fractionPower,
+        blocks,
+        seed,
+      });
+    } catch (err) {
+      return { ok: false, field: "blocks", reason: String(err?.message || err) };
+    }
     return {
       ok: true,
       normalized: {

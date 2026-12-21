@@ -1,6 +1,8 @@
 // Exact 2^k and 2^(k-p) factorial design generator, GF(2) defining relation solver,
 // deterministic seeded randomization, and design matrix builder.
 
+import { columnPivotRank } from "./linalg.mjs";
+
 export const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 /**
@@ -270,6 +272,15 @@ export function generateFactorialPlan(config = {}) {
 
   const defining = computeDefiningRelation(factorCodes, generatorStrings);
   const baseRunCount = 1 << baseCount;
+  const totalRunCount = baseRunCount * replicates;
+  const lockedParamCount = 1 + (blocks > 1 ? blocks - 1 : 0) + k;
+  if (totalRunCount < lockedParamCount) {
+    throw new Error(
+      `Cannot generate a full-rank 2^(${k}-${p}) design with ${blocks} block(s) and ${replicates} replicate(s): `
+      + `${totalRunCount} run(s) cannot estimate ${lockedParamCount} locked parameters `
+      + `(Intercept + ${blocks - 1} block contrast(s) + ${k} main effects). Reduce blocks or add replicates.`,
+    );
+  }
 
   // Build standard Yates-order base treatments (-1/+1)
   const baseTreatments = [];
@@ -291,11 +302,26 @@ export function generateFactorialPlan(config = {}) {
     baseTreatments.push(levels);
   }
 
-  // Choose orthogonal block generator for blocks === 2 (never confound block with I or any main effect!)
-  let blockMask = null;
-  let blockGeneratorText = null;
-  if (blocks === 2 && !(blocks === replicates && replicates > 1)) {
-    const candidates = [];
+  const minAliasOrderOf = (mask) => {
+    let minOrder = popcount(mask);
+    for (const w of defining.words) {
+      const prodOrder = popcount(mask ^ w.mask);
+      if (prodOrder < minOrder) minOrder = prodOrder;
+    }
+    return minOrder;
+  };
+
+  const maskProduct = (levels, mask) => {
+    let prod = 1;
+    for (let i = 0; i < k; i += 1) {
+      if (mask & (1 << i)) prod *= levels[factorCodes[i]];
+    }
+    return prod;
+  };
+
+  // Collect candidate interaction masks from baseIndices that never alias with I or any single main effect
+  const validBlockMasks = [];
+  if (blocks > 1 && !(blocks === replicates && replicates > 1)) {
     const subsetMax = 1 << baseCount;
     for (let s = 1; s < subsetMax; s += 1) {
       let mask = 0;
@@ -304,62 +330,125 @@ export function generateFactorialPlan(config = {}) {
       }
       const order = popcount(mask);
       if (order < 2) continue;
-      // Compute minimum word length when multiplied by every defining word (must be >= 2 so no main effect is confounded!)
-      let minAliasOrder = order;
-      for (const w of defining.words) {
-        const prodOrder = popcount(mask ^ w.mask);
-        if (prodOrder < minAliasOrder) minAliasOrder = prodOrder;
-      }
+      const minAliasOrder = minAliasOrderOf(mask);
       if (minAliasOrder >= 2) {
-        candidates.push({ mask, order, minAliasOrder });
+        validBlockMasks.push({ mask, order, minAliasOrder });
       }
     }
-    candidates.sort((a, b) => {
+    validBlockMasks.sort((a, b) => {
       if (b.minAliasOrder !== a.minAliasOrder) return b.minAliasOrder - a.minAliasOrder;
       if (b.order !== a.order) return b.order - a.order;
       return a.mask - b.mask;
     });
-    if (candidates.length > 0) {
-      blockMask = candidates[0].mask;
-      blockGeneratorText = `Block = ${maskToWord(blockMask, factorCodes)}`;
-    } else {
-      // Fallback for tiny k=2 with p=0 (only AB exists, which is order 2 and already caught above)
-      let fallback = 0;
-      for (const bi of baseIndices) fallback |= 1 << bi;
-      blockMask = fallback;
-      blockGeneratorText = `Block = ${maskToWord(blockMask, factorCodes)}`;
+  }
+
+  // Choose orthogonal block generators for blocks === 2 or blocks === 4 (standard Box-Hunter-Hunter blocking!)
+  let blockMask = null;
+  let blockPair = null;
+  let blockGeneratorText = null;
+  if (blocks === replicates && replicates > 1) {
+    blockGeneratorText = `Complete Replicate Blocks (${blocks} replicates)`;
+  } else if (blocks === 2 && validBlockMasks.length > 0) {
+    blockMask = validBlockMasks[0].mask;
+    blockGeneratorText = `Block = ${maskToWord(blockMask, factorCodes)}`;
+  } else if (blocks === 4 && validBlockMasks.length >= 2) {
+    let bestPair = null;
+    for (let i = 0; i < validBlockMasks.length; i += 1) {
+      for (let j = i + 1; j < validBlockMasks.length; j += 1) {
+        const m1 = validBlockMasks[i];
+        const m2 = validBlockMasks[j];
+        const m3Mask = m1.mask ^ m2.mask;
+        if (m3Mask === 0) continue;
+        const m3Min = minAliasOrderOf(m3Mask);
+        if (m3Min < 2) continue;
+        const worst = Math.min(m1.minAliasOrder, m2.minAliasOrder, m3Min);
+        const total = m1.order + m2.order + popcount(m3Mask);
+        if (!bestPair || worst > bestPair.worst || (worst === bestPair.worst && total > bestPair.total)) {
+          bestPair = { m1: m1.mask, m2: m2.mask, m3: m3Mask, worst, total };
+        }
+      }
+    }
+    if (bestPair) {
+      blockPair = bestPair;
+      blockGeneratorText = `Blocks = ${maskToWord(bestPair.m1, factorCodes)}, ${maskToWord(bestPair.m2, factorCodes)} (${maskToWord(bestPair.m3, factorCodes)})`;
     }
   }
 
   // Assign replicates and blocks cleanly
-  const rawRuns = [];
-  let stdOrder = 1;
-  for (let rep = 1; rep <= replicates; rep += 1) {
-    for (let t = 0; t < baseTreatments.length; t += 1) {
-      const levels = { ...baseTreatments[t] };
-      let block = 1;
-      if (blocks === replicates && replicates > 1) {
-        // Complete replicate blocks (e.g. Shift 1 = rep 1, Shift 2 = rep 2)
-        block = rep;
-      } else if (blocks === 2 && blockMask !== null) {
-        let highProd = 1;
-        for (let i = 0; i < k; i += 1) {
-          if (blockMask & (1 << i)) highProd *= levels[factorCodes[i]];
+  const buildRawRuns = (mode = "default", altRng = null) => {
+    const out = [];
+    let std = 1;
+    for (let rep = 1; rep <= replicates; rep += 1) {
+      const orderIdx = baseTreatments.map((_, i) => i);
+      if (mode === "shuffled" && altRng) {
+        for (let i = orderIdx.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(altRng() * (i + 1));
+          const tmp = orderIdx[i];
+          orderIdx[i] = orderIdx[j];
+          orderIdx[j] = tmp;
         }
-        block = highProd < 0 ? 1 : 2;
-      } else if (blocks > 1) {
-        block = ((stdOrder - 1) % blocks) + 1;
       }
-      rawRuns.push({
-        stdOrder,
-        replicate: rep,
-        plannedBlock: block,
-        block,
-        plannedLevels: levels,
-        actualLevels: { ...levels },
-      });
-      stdOrder += 1;
+      for (let pos = 0; pos < orderIdx.length; pos += 1) {
+        const t = orderIdx[pos];
+        const levels = { ...baseTreatments[t] };
+        let block = 1;
+        if (blocks === replicates && replicates > 1) {
+          block = rep;
+        } else if (blocks === 2 && blockMask !== null && mode === "default") {
+          block = maskProduct(levels, blockMask) < 0 ? 1 : 2;
+        } else if (blocks === 4 && blockPair !== null && mode === "default") {
+          const b1 = maskProduct(levels, blockPair.m1) > 0 ? 1 : 0;
+          const b2 = maskProduct(levels, blockPair.m2) > 0 ? 2 : 0;
+          block = 1 + b1 + b2;
+        } else if (blocks > 1) {
+          block = ((std - 1) % blocks) + 1;
+        }
+        out.push({
+          stdOrder: std,
+          replicate: rep,
+          plannedBlock: block,
+          block,
+          plannedLevels: levels,
+          actualLevels: { ...levels },
+        });
+        std += 1;
+      }
     }
+    return out;
+  };
+
+  let rawRuns = buildRawRuns("default");
+  const checkFullRankBaseline = (candidateRuns) => {
+    const plannedB = Array.from({ length: blocks }, (_, idx) => idx + 1);
+    const mat = buildModelMatrix(candidateRuns, factorCodes, {
+      includeBlock: blocks > 1,
+      lockedBlocks: plannedB,
+      strictLockedBlocks: true,
+      usePlannedLevels: true,
+    });
+    const rk = columnPivotRank(mat.X);
+    return rk.rank === mat.terms.length && candidateRuns.length >= mat.terms.length;
+  };
+
+  // Guarantee generated baseline is ALWAYS full rank (handles non-power-of-2 blocks like blocks=3 or rare constrained cases!)
+  if (!checkFullRankBaseline(rawRuns)) {
+    const searchRng = mulberry32(hashSeed(`${seed}:block-search`));
+    let found = null;
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      const trial = buildRawRuns("shuffled", searchRng);
+      if (checkFullRankBaseline(trial)) {
+        found = trial;
+        if (!blockGeneratorText) blockGeneratorText = `Balanced full-rank ${blocks}-block allocation`;
+        break;
+      }
+    }
+    if (!found) {
+      throw new Error(
+        `Cannot construct a full-rank 2^(${k}-${p}) design in ${blocks} block(s) with ${replicates} replicate(s): `
+        + `main effects cannot be separated from the ${blocks}-block contrasts. Reduce blocks or increase replicates.`,
+      );
+    }
+    rawRuns = found;
   }
 
   // Deterministic seeded randomization within each block
@@ -456,15 +545,33 @@ export function buildModelMatrix(runs, factorCodes, options = {}) {
   const include2FI = options.include2FI ?? false;
   const include3FI = options.include3FI ?? false;
   const usePlannedLevels = options.usePlannedLevels ?? false;
+  const strictLockedBlocks = options.strictLockedBlocks === true;
 
   const uniqueBlocks = Array.from(new Set(runs.map((r) => Number(r.block ?? r.plannedBlock ?? 1)))).sort((a, b) => a - b);
   const lockedList = Array.isArray(options.lockedBlocks)
     ? Array.from(new Set(options.lockedBlocks.map((b) => Number(b)).filter((b) => Number.isFinite(b)))).sort((a, b) => a - b)
     : [];
+  const lockedSet = new Set(lockedList);
+  const unplannedBlocks = lockedList.length > 0
+    ? uniqueBlocks.filter((b) => !lockedSet.has(b))
+    : [];
+
+  // Under strictLockedBlocks, NEVER silently expand the locked model columns when a run moves to an unplanned block!
   const modelBlocks = lockedList.length > 0
-    ? Array.from(new Set([...lockedList, ...uniqueBlocks])).sort((a, b) => a - b)
+    ? (strictLockedBlocks ? lockedList : Array.from(new Set([...lockedList, ...uniqueBlocks])).sort((a, b) => a - b))
     : uniqueBlocks;
-  const emptyLockedBlocks = modelBlocks.filter((b) => !uniqueBlocks.includes(b));
+
+  const effectiveRuns = strictLockedBlocks && lockedList.length > 0 && unplannedBlocks.length > 0
+    ? runs.filter((r) => lockedSet.has(Number(r.block ?? r.plannedBlock ?? 1)))
+    : runs;
+  const outOfModelRunIds = strictLockedBlocks && lockedList.length > 0 && unplannedBlocks.length > 0
+    ? runs.filter((r) => !lockedSet.has(Number(r.block ?? r.plannedBlock ?? 1))).map((r) => r.runId)
+    : [];
+
+  const observedInModelBlocks = Array.from(
+    new Set(effectiveRuns.map((r) => Number(r.block ?? r.plannedBlock ?? 1))),
+  ).sort((a, b) => a - b);
+  const emptyLockedBlocks = modelBlocks.filter((b) => !observedInModelBlocks.includes(b));
 
   const shouldIncludeBlock = includeBlock === true || (includeBlock === "auto" && modelBlocks.length > 1);
 
@@ -518,7 +625,7 @@ export function buildModelMatrix(runs, factorCodes, options = {}) {
     }
   }
 
-  const X = runs.map((run) => {
+  const X = effectiveRuns.map((run) => {
     const lv = usePlannedLevels ? run.plannedLevels : (run.actualLevels ?? run.plannedLevels);
     const blk = Number(run.block ?? run.plannedBlock ?? 1);
     return terms.map((term) => {
@@ -533,7 +640,7 @@ export function buildModelMatrix(runs, factorCodes, options = {}) {
     });
   });
 
-  return { X, terms, uniqueBlocks, modelBlocks, emptyLockedBlocks };
+  return { X, terms, uniqueBlocks, modelBlocks, emptyLockedBlocks, unplannedBlocks, outOfModelRunIds, effectiveRuns };
 }
 
 /**

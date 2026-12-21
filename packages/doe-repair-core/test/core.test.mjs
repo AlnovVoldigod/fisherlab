@@ -179,8 +179,10 @@ test("Partial Run Repair: detects dropped runs + unplanned block split and propo
   const repairedRuns = applyRepairStrategy(damaged, dOpt);
   assert.equal(repairedRuns.length, damaged.length + dOpt.runsToAdd);
   const postDiag = diagnoseRunSheet(plan, repairedRuns);
-  assert.equal(postDiag.current.fullRank, true);
-  assert.ok(postDiag.current.dEfficiency >= dOpt.dEfficiencyAfter - 0.1);
+  // Since unplanned Block 2 was added, locked 1-block model stays separate from expanded 2-block model
+  assert.equal(postDiag.unplannedBlockAdded, true);
+  assert.ok(postDiag.expandedBlockModel && postDiag.expandedBlockModel.fullRank === true);
+  assert.ok(postDiag.expandedBlockModel.dEfficiency >= dOpt.dEfficiencyAfter - 0.1);
 });
 
 test("Preregistered Protocol SHA-256 commitment catches 1-byte tampering & missing runs across sites", async () => {
@@ -214,7 +216,11 @@ test("Preregistered Protocol SHA-256 commitment catches 1-byte tampering & missi
   assert.equal(audit.missingRuns[0].runId, "R03");
   assert.equal(audit.blockDrifts.length, 1);
   assert.equal(audit.blockDrifts[0].runId, "R07");
-  assert.ok(audit.statisticalImpact.dEfficiencyDrop > 0);
+  // Unplanned Block 2 on a 1-block plan keeps locked model separate (delta withheld as null)
+  assert.equal(audit.modelStatus, "UNPLANNED_BLOCK_MODEL_SHIFT");
+  assert.equal(audit.statisticalImpact.dEfficiencyComparable, false);
+  assert.equal(audit.statisticalImpact.dEfficiencyDrop, null);
+  assert.ok(audit.statisticalImpact.expandedBlockModel !== null);
 
   // Replication sheet produces a freshly randomized blind order preserving every planned combination
   const repSheet = generateReplicationSheet(envelope, "lab-b-seed");
@@ -231,4 +237,65 @@ test("GF(2) custom negative generator parsing works accurately", () => {
   const rel = computeDefiningRelation(["A", "B", "C", "D"], ["D=-ABC"]);
   assert.equal(rel.resolution, 4);
   assert.equal(rel.relationText, "I = -ABCD");
+});
+
+test("Round-3 regressions: 4-block 2^3 full rank 7/7, ordinary test dominance, R01->B3 locked model, all-runs-lost, inseparable pairs, and planned-y count", async () => {
+  // 1) 2^3, 4 blocks, 1 replicate -> MUST achieve full rank 7/7 (NOT 5/7)
+  const p4 = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 1, seed: "four-blk-1rep" });
+  const d4 = diagnoseRunSheet(p4, p4.runs);
+  assert.equal(d4.current.rank, 7);
+  assert.equal(d4.current.requiredRank, 7);
+  assert.equal(d4.current.fullRank, true);
+
+  // Impossible 2^2, 4 blocks, 1 replicate (4 runs < 6 params) -> MUST throw fail-closed
+  assert.throws(() => generateFactorialPlan({ factors: 2, fractionPower: 0, blocks: 4, replicates: 1 }));
+
+  // 2) Exact fixture: 2^3, 4 blocks, 4 replicates, seed='ordinary test', drop R01
+  // MUST NOT recommend more expensive & worse +2 over Exact +1
+  const pOrd = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 4, replicates: 4, seed: "ordinary test" });
+  const rOrd = pOrd.runs.map((r, i) => (i === 0 ? { ...r, status: "spoiled" } : { ...r, status: "completed", y: 50 + i }));
+  const propOrd = proposeRepairStrategies(pOrd, rOrd);
+  assert.equal(propOrd.recommendedId, "exact_rerun");
+  const dOptOrd = propOrd.strategies.find((s) => s.id === "d_optimal_rescue");
+  assert.equal(dOptOrd.runsToAdd, 1);
+
+  // 3) Unplanned Block 3 (R01 -> B3 on 2-block 2^3): locked model STAYS 5 columns (never expands to 6), expanded model kept separate
+  const p2b = generateFactorialPlan({ factors: 3, fractionPower: 0, blocks: 2, replicates: 1, seed: "coffee-extraction-2026" });
+  const rB3 = p2b.runs.map((r) => (r.runId === "R01" ? { ...r, block: 3, status: "completed", y: 20 } : { ...r, status: "completed", y: 20 }));
+  const dB3 = diagnoseRunSheet(p2b, rB3);
+  assert.equal(dB3.current.requiredRank, 5);
+  assert.equal(dB3.current.dEfficiencyComparable, false);
+  assert.equal(dB3.dEfficiencyDrop, null);
+  assert.ok(dB3.expandedBlockModel && dB3.expandedBlockModel.requiredRank === 6);
+  const env2b = await createPublicProtocolEnvelope(p2b, { protocolId: "FL-TEST-B3" });
+  const audB3 = await auditExecutionAgainstProtocol(env2b, rB3);
+  assert.equal(audB3.modelStatus, "UNPLANNED_BLOCK_MODEL_SHIFT");
+  assert.equal(audB3.statisticalImpact.requiredRank, 5);
+  assert.equal(audB3.statisticalImpact.dEfficiencyComparable, false);
+  assert.equal(audB3.statisticalImpact.dEfficiencyDrop, null);
+
+  // 4) All runs lost -> recommendedId === null & no false advantage claim
+  const allSpoiled = p2b.runs.map((r) => ({ ...r, status: "spoiled" }));
+  const propNone = proposeRepairStrategies(p2b, allSpoiled);
+  assert.equal(propNone.recommendedId, null);
+  assert.ok(propNone.honestTradeoff.includes("No bounded repair option restores full rank"));
+
+  // 5) Inseparable linear pairs A=B and C=Block(2 vs 1)
+  const fakePairs = [
+    { runId: "R1", block: 1, plannedBlock: 1, actualLevels: { A: -1, B: -1, C: -1 }, plannedLevels: { A: -1, B: -1, C: -1 }, status: "completed" },
+    { runId: "R2", block: 1, plannedBlock: 1, actualLevels: { A: 1, B: 1, C: -1 }, plannedLevels: { A: 1, B: 1, C: -1 }, status: "completed" },
+    { runId: "R3", block: 2, plannedBlock: 2, actualLevels: { A: -1, B: -1, C: 1 }, plannedLevels: { A: -1, B: -1, C: 1 }, status: "completed" },
+    { runId: "R4", block: 2, plannedBlock: 2, actualLevels: { A: 1, B: 1, C: 1 }, plannedLevels: { A: 1, B: 1, C: 1 }, status: "completed" },
+  ];
+  const diagPairs = diagnoseRunSheet(p2b, fakePairs);
+  const rels = diagPairs.current.linearDependencies.map((x) => x.relation);
+  assert.ok(rels.includes("A = B"), `Expected A = B in ${JSON.stringify(rels)}`);
+  assert.ok(rels.includes("Block(2 vs 1) = C"), `Expected Block(2 vs 1) = C in ${JSON.stringify(rels)}`);
+
+  // 6) Planned run with leftover numeric y -> diagnosis.measuredCount === analysis.completedCount (7 === 7)
+  const plannedWithY = p2b.runs.map((r, i) => ({ ...r, status: i === 0 ? "planned" : "completed", y: 18 + i }));
+  const dPlanY = diagnoseRunSheet(p2b, plannedWithY);
+  const aPlanY = analyzeExperiment(plannedWithY, ["A", "B", "C"], { includeBlock: true, lockedBlocks: [1, 2], include2FI: false });
+  assert.equal(dPlanY.measuredCount, 7);
+  assert.equal(aPlanY.completedCount, 7);
 });

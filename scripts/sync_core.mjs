@@ -28,6 +28,7 @@ const publicCopies = [
   ["LICENSE", "LICENSE.txt"],
   ["EVALUATION.md", "EVALUATION.md"],
   ["PILOT_PROTOCOL.md", "PILOT_PROTOCOL.md"],
+  ["CHECKER_LOG.txt", "CHECKER_LOG.txt"],
   ["packages/doe-repair-core/package.json", "package.json"],
   ["packages/doe-repair-core/README.md", "README.md"],
   ["packages/doe-repair-core/bin/doe-repair.mjs", "doe-repair.mjs"],

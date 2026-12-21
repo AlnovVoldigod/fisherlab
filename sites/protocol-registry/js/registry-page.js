@@ -72,6 +72,7 @@ class RegistryPage {
       this.droppedIds.clear();
       this.shiftedBlocks.clear();
       this.tamperByte = false;
+      this.clearReplicationPreview(res.protocolId);
       this.clearLockError();
       this.render();
       this.renderLockReceipt(res);
@@ -82,6 +83,19 @@ class RegistryPage {
   clearLockError() {
     const el = document.querySelector("#lock-error");
     if (el) el.textContent = "";
+  }
+
+  clearReplicationPreview(protocolId) {
+    this.lastReplicationSheet = null;
+    const out = document.querySelector("#replication-sheet-output");
+    if (!out) return;
+    out.replaceChildren();
+    if (protocolId) {
+      const p = document.createElement("p");
+      p.className = "meta-sub";
+      p.textContent = `No replication CSV generated for ${protocolId} yet. Click "Generate Blinded Replication CSV" above.`;
+      out.append(p);
+    }
   }
 
   bindEvents() {
@@ -246,6 +260,7 @@ class RegistryPage {
         this.droppedIds.clear();
         this.shiftedBlocks.clear();
         this.tamperByte = false;
+        this.clearReplicationPreview(p.protocolId);
         this.renderProtocolList();
         this.renderRunChecklist();
         await this.runSelectedAudit();
@@ -356,7 +371,9 @@ class RegistryPage {
       const lockedDenom = s.requiredRank ?? s.baselineRank;
       const dEffText = s.dEfficiencyComparable && s.reportedDEfficiency !== null
         ? `${s.reportedDEfficiency}%${s.dEfficiencyDrop !== null && s.dEfficiencyDrop > 0 ? ` (drop ${s.dEfficiencyDrop}%)` : ""}`
-        : "N/A (rank lost)";
+        : (s.unplannedBlocks?.length
+            ? "N/A (unplanned block)"
+            : "N/A (rank lost)");
       const stats = document.createElement("div");
       stats.className = "stat-strip";
       const pairs = [
@@ -376,6 +393,14 @@ class RegistryPage {
         stats.append(item);
       }
       box.append(stats);
+
+      if (s.expandedBlockModel) {
+        const em = s.expandedBlockModel;
+        const note = document.createElement("p");
+        note.className = "meta-sub";
+        note.textContent = `Separate expanded ${em.requiredRank}-column model (blocks [${em.modelBlocks.join(", ")}]): Rank ${em.rank}/${em.requiredRank}, D-Efficiency ${em.fullRank ? `${em.dEfficiency}%` : "N/A"} — different model, not comparable to locked ${lockedDenom}-column baseline.`;
+        box.append(note);
+      }
     }
 
     if (report.missingRuns?.length) {

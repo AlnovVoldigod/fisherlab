@@ -1,6 +1,6 @@
 # FisherLab — Labeled Evaluation Results, Conformance Separation & Honest Limits
 
-Reproduce all 24 labeled evaluation cases locally (zero API keys, zero dependencies, Node 22+):
+Reproduce all 28 labeled evaluation cases locally (zero API keys, zero dependencies, Node 22+; note: unit tests, browser checks, and the 28-case harness overlap in coverage and should **not** be summed):
 ```shell
 node scripts/eval_benchmarks.mjs
 node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
@@ -8,7 +8,7 @@ node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/te
 
 ---
 
-## 1. Labeled Evaluation Summary (24 / 24 PASS)
+## 1. Labeled Evaluation Summary (28 / 28 PASS)
 
 | Category | Metric | Verified Result | Notes |
 |---|---|---|---|
@@ -16,7 +16,7 @@ node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/te
 | **B. Cross-Origin Audit — True Positive Rate** | Dropped runs, block shifts, 1-byte SHA-256 tamper | **6 / 6 (100%)** | Catches `MISSING_RUNS_DETECTED`, `BLOCK_DRIFT_DETECTED`, and `TAMPERED_PROTOCOL` across `FL-COFFEE-2026`, `FL-POLYMER-2026`, `FL-SCREEN-73` |
 | **B. Cross-Origin Audit — False Positive Rate** | Intact preregistered controls | **0 / 4 (0%)** | Clean executions across all 4 registered protocols return `VERIFIED_COMPLETE` |
 | **B. Fail-Closed Protocol Identity** | Unregistered custom design & unknown ID | **2 / 2 (100%)** | Custom `UNREGISTERED` designs are refused locally before opening any consent card (never substituted with `FL-COFFEE-2026`); unknown IDs return `PROTOCOL_NOT_FOUND` on Origin B |
-| **C. Partial-Run Repair & Undo/VIF Integrity** | Rank recovery, honest parity detection, Undo VIF sync | **8 / 8 (100%)** | Includes exact Undo #1 / Undo #2 VIF equality regression check (`REP-08`) |
+| **C. Partial-Run Repair, Locked-Model & Edge Integrity** | Rank recovery, empty block, unplanned B3, 4-block dominance, 4-block generator, all-runs-lost, inseparable pairs, Undo/VIF & replication switch | **12 / 12 (100%)** | Covers `REP-01`–`REP-12`, including `ordinary test` (`2^3`, 4 blk, 4 rep, drop `R01`), `2^3` 4-blk `7/7`, `R01->B3` locked 5-col separation, `A=B` & `Block=C` pairs, and planned-`y` count parity (`7===7`) |
 
 ---
 

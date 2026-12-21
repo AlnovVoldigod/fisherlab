@@ -372,7 +372,9 @@ class BenchPage {
         const dEffLine = si
           ? (si.dEfficiencyComparable && si.reportedDEfficiency !== null
               ? `${si.reportedDEfficiency}%${si.dEfficiencyDrop !== null && si.dEfficiencyDrop > 0 ? ` (drop ${si.dEfficiencyDrop}%)` : ""}`
-              : "N/A (rank lost)")
+              : (si.unplannedBlocks?.length
+                  ? `N/A (unplanned block B${si.unplannedBlocks.join(",B")} — separate ${si.expandedBlockModel?.requiredRank}-col model: ${si.expandedBlockModel?.dEfficiency ?? "N/A"}%, not comparable)`
+                  : "N/A (rank lost)"))
           : "";
         const text = `[Origin B Live Bridge Response — ${new URL(regHref).origin} · Bench v${auditBenchVersion}]`
           + `\nRun Compliance: ${res.runComplianceStatus || res.verdict} (${res.verdict})`
@@ -520,10 +522,12 @@ class BenchPage {
     const sevClass = diag.severity === "intact" ? "ok" : (diag.severity === "degraded" ? "warn" : "bad");
     const vifText = cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—");
     const projectedTag = diag.plannedRescueRunIds.length ? " proj." : "";
-    const dEffText = cur.fullRank
-      ? `${cur.dEfficiency}%${projectedTag}${diag.dEfficiencyDrop !== null && diag.dEfficiencyDrop > 0 ? ` (-${diag.dEfficiencyDrop}%)` : ""}`
-      : "N/A (Rank Lost)";
-    set("#kpi-rank", `${cur.rank} / ${cur.requiredRank}${cur.fullRank ? " (Full)" : " (LOST)"}`, cur.fullRank ? "ok" : "bad");
+    const dEffText = !cur.fullRank
+      ? "N/A (Rank Lost)"
+      : (diag.unplannedBlockAdded
+          ? "N/A (Unplanned Blk)"
+          : `${cur.dEfficiency}%${projectedTag}${diag.dEfficiencyDrop !== null && diag.dEfficiencyDrop > 0 ? ` (-${diag.dEfficiencyDrop}%)` : ""}`);
+    set("#kpi-rank", `${cur.rank} / ${cur.requiredRank}${cur.fullRank ? (diag.unplannedBlockAdded ? " (Locked)" : " (Full)") : " (LOST)"}`, cur.fullRank ? "ok" : "bad");
     set("#kpi-deff", dEffText, sevClass);
     set("#kpi-corr", `|cos| ${cur.maxPrimaryCorr} · VIF ${vifText}`, (!cur.fullRank || cur.maxPrimaryCorr > 0.2 || (cur.maxVif !== null && cur.maxVif > 1.2)) ? "bad" : "ok");
     set("#kpi-status", diag.severity.toUpperCase().replace("_", " "), sevClass);
@@ -574,6 +578,19 @@ class BenchPage {
 
     addLine("What changed", ds.whatWentWrong);
     addLine("What you can still conclude", ds.whatCanBeConcluded);
+    if (diag.current.linearDependencies?.length) {
+      addLine(
+        "Inseparable linear pairs",
+        diag.current.linearDependencies.map((d) => d.relation).join(" ; "),
+      );
+    }
+    if (diag.expandedBlockModel) {
+      const em = diag.expandedBlockModel;
+      addLine(
+        `Separate expanded ${em.requiredRank}-column model`,
+        `Blocks [${em.modelBlocks.join(", ")}]: Rank ${em.rank}/${em.requiredRank}, D-eff ${em.fullRank ? `${em.dEfficiency}%` : "N/A"} (different model — NOT comparable to locked ${diag.baseline.requiredRank}-column baseline).`,
+      );
+    }
     addLine(
       "Affected terms (live locked model)",
       `${termsText} · Max VIF: ${diag.current.infiniteVif ? "∞" : (diag.current.maxVif ?? "—")} · Max block |cos|: ${diag.current.maxBlockConfounding}`,
@@ -782,11 +799,16 @@ class BenchPage {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = s.recommended ? "primary-btn" : "secondary-btn";
-      btn.textContent = `Apply +${s.runsToAdd} Planned Rescue Run(s)`;
-      btn.addEventListener("click", () => {
-        this.store.applyRepair({ strategyId: s.id });
-        this.render();
-      });
+      if (!s.restoresFullRank) {
+        btn.disabled = true;
+        btn.textContent = "Cannot restore rank";
+      } else {
+        btn.textContent = `Apply +${s.runsToAdd} Planned Rescue Run(s)`;
+        btn.addEventListener("click", () => {
+          this.store.applyRepair({ strategyId: s.id });
+          this.render();
+        });
+      }
       td.append(btn);
       actRow.append(td);
     }
@@ -900,7 +922,8 @@ class BenchPage {
     const caption = document.querySelector("#alias-caption");
     if (caption) {
       if (!aliasInfo.fullRank) {
-        caption.textContent = `Alias matrix A = (X₁ᵀX₁)⁻¹X₁ᵀX₂ is undefined because the locked ${aliasInfo.requiredRank}-term model is rank-deficient (${aliasInfo.rank}/${aliasInfo.requiredRank}; unestimable: ${aliasInfo.unestimableTerms.join(", ")}).`;
+        const depStr = (aliasInfo.linearDependencies ?? []).map((d) => d.relation).join("; ");
+        caption.textContent = `Alias matrix A = (X₁ᵀX₁)⁻¹X₁ᵀX₂ is undefined because the locked ${aliasInfo.requiredRank}-term model is rank-deficient (${aliasInfo.rank}/${aliasInfo.requiredRank}; ${depStr || `unestimable: ${aliasInfo.unestimableTerms.join(", ")}`}).`;
       } else {
         const top2fi = aliasInfo.nonZeroAliases.slice(0, 3)
           .map((a) => `${a.primaryTerm} <-> ${a.secondaryTerm} (${a.coefficient})`)

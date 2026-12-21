@@ -193,27 +193,39 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     }
   }
 
-  // Evaluate statistical integrity impact under the LOCKED protocol model columns
-  // (never silently drop a block column when a whole block goes missing!)
+  // Evaluate statistical integrity impact under the STRICT LOCKED protocol model columns
+  // (never silently drop a block column when a block goes empty, AND never silently expand to 6 columns when an unplanned block B3 appears!)
   const plannedBlocks = Array.from(
     new Set(envelope.plannedRuns.map((r) => Number(r.plannedBlock ?? 1))),
   ).sort((a, b) => a - b);
-  const lockedBlocks = Array.from(
+  const plannedBlockSet = new Set(plannedBlocks);
+  const expandedBlocks = Array.from(
     new Set([...plannedBlocks, ...usableReported.map((r) => Number(r.block ?? r.plannedBlock ?? 1))]),
   ).sort((a, b) => a - b);
+  const unplannedBlocks = expandedBlocks.filter((b) => !plannedBlockSet.has(b));
 
   const baselineAlias = computeAliasMatrix(
     envelope.plannedRuns.map((r) => ({ ...r, block: r.plannedBlock, actualLevels: r.plannedLevels, status: "completed" })),
     factorCodes,
-    { includeBlock: "auto", lockedBlocks: plannedBlocks, usePlannedLevels: true },
+    { includeBlock: "auto", lockedBlocks: plannedBlocks, strictLockedBlocks: true, usePlannedLevels: true },
   );
   const reportedAlias = computeAliasMatrix(usableReported, factorCodes, {
     includeBlock: "auto",
-    lockedBlocks,
+    lockedBlocks: plannedBlocks,
+    strictLockedBlocks: true,
     usePlannedLevels: false,
   });
+  const expandedModel = unplannedBlocks.length > 0
+    ? computeAliasMatrix(usableReported, factorCodes, {
+        includeBlock: "auto",
+        lockedBlocks: expandedBlocks,
+        strictLockedBlocks: false,
+        usePlannedLevels: false,
+      })
+    : null;
 
-  const dEfficiencyDrop = (baselineAlias.fullRank && reportedAlias.fullRank)
+  const comparableToBaseline = baselineAlias.fullRank && reportedAlias.fullRank && unplannedBlocks.length === 0;
+  const dEfficiencyDrop = comparableToBaseline
     ? roundNum((baselineAlias.dEfficiency ?? 0) - (reportedAlias.dEfficiency ?? 0), 2)
     : null;
   let verdict = "VERIFIED_COMPLETE";
@@ -227,6 +239,9 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     if (verdict === "VERIFIED_COMPLETE") verdict = "BLOCK_DRIFT_DETECTED";
     findings.push(`${blockDrifts.length} run(s) shifted to a different execution block (${blockDrifts.map((b) => `${b.runId}: B${b.plannedBlock}->B${b.actualBlock}`).join(", ")}).`);
   }
+  if (unplannedBlocks.length > 0) {
+    findings.push(`Unplanned block(s) [B${unplannedBlocks.join(", B")}] fall outside locked protocol blocks [${plannedBlocks.join(", ")}]; locked ${reportedAlias.requiredRank}-term model kept separate from expanded ${expandedModel.requiredRank}-term model (D-eff ${expandedModel.fullRank ? `${expandedModel.dEfficiency}%` : "N/A"}, not comparable to baseline).`);
+  }
   if (offTargetRuns.length > 0) {
     if (verdict === "VERIFIED_COMPLETE") verdict = "DEVIATIONS_FOUND";
     findings.push(`${offTargetRuns.length} run(s) had off-target factor settings.`);
@@ -239,7 +254,8 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     findings.push(`Entire planned block(s) empty: Block ${reportedAlias.emptyLockedBlocks.join(", ")} (0 active runs).`);
   }
   if (!reportedAlias.fullRank) {
-    findings.push(`Locked model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank}): unestimable terms [${reportedAlias.unestimableTerms.join(", ")}].`);
+    const depStr = (reportedAlias.linearDependencies ?? []).map((d) => d.relation).join("; ");
+    findings.push(`Locked model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank}): ${depStr || `unestimable terms [${reportedAlias.unestimableTerms.join(", ")}]`}.`);
   }
   if (repairRunsIncluded.length > 0) {
     findings.push(`${repairRunsIncluded.length} disclosed repair run(s) appended; post-repair D-efficiency is ${reportedAlias.fullRank ? `${reportedAlias.dEfficiency}%` : "N/A (rank lost)"}.`);
@@ -249,10 +265,14 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
   const runComplianceStatus = verdict === "VERIFIED_COMPLETE"
     ? `${matchedCompletedCount}/${envelope.plannedRuns.length} runs match protocol`
     : `${matchedCompletedCount}/${envelope.plannedRuns.length} planned runs matched (${missingRuns.length} missing, ${blockDrifts.length} shifted)`;
-  const modelStatus = reportedAlias.fullRank ? "FULL_RANK" : "MODEL_RANK_DEFICIENT";
-  const modelEstimabilityStatus = reportedAlias.fullRank
-    ? `Full rank (${reportedAlias.rank}/${reportedAlias.requiredRank})`
-    : `Model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank} — unestimable: ${reportedAlias.unestimableTerms.join(", ")})`;
+  const modelStatus = !reportedAlias.fullRank
+    ? "MODEL_RANK_DEFICIENT"
+    : (unplannedBlocks.length > 0 ? "UNPLANNED_BLOCK_MODEL_SHIFT" : "FULL_RANK");
+  const modelEstimabilityStatus = !reportedAlias.fullRank
+    ? `Model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank} — ${(reportedAlias.linearDependencies ?? []).map((d) => d.relation).join("; ") || reportedAlias.unestimableTerms.join(", ")})`
+    : (unplannedBlocks.length > 0
+        ? `Locked ${reportedAlias.requiredRank}-term model (${reportedAlias.rank}/${reportedAlias.requiredRank} on in-block runs); separate ${expandedModel.requiredRank}-term expanded model (${expandedModel.rank}/${expandedModel.requiredRank})`
+        : `Full rank (${reportedAlias.rank}/${reportedAlias.requiredRank})`);
 
   return {
     ok: true,
@@ -275,10 +295,21 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
       reportedRank: reportedAlias.rank,
       fullRank: reportedAlias.fullRank,
       unestimableTerms: reportedAlias.unestimableTerms,
+      linearDependencies: reportedAlias.linearDependencies ?? [],
       emptyPlannedBlocks: reportedAlias.emptyLockedBlocks ?? [],
+      unplannedBlocks,
+      expandedBlockModel: expandedModel ? {
+        modelBlocks: expandedModel.modelBlocks,
+        rank: expandedModel.rank,
+        requiredRank: expandedModel.requiredRank,
+        fullRank: expandedModel.fullRank,
+        dEfficiency: expandedModel.fullRank ? expandedModel.dEfficiency : null,
+        comparableToBaseline: false,
+      } : null,
       baselineDEfficiency: baselineAlias.fullRank ? baselineAlias.dEfficiency : null,
-      reportedDEfficiency: reportedAlias.fullRank ? reportedAlias.dEfficiency : null,
-      dEfficiencyComparable: reportedAlias.fullRank && baselineAlias.fullRank,
+      reportedDEfficiency: comparableToBaseline ? reportedAlias.dEfficiency : null,
+      inModelDEfficiency: reportedAlias.fullRank ? reportedAlias.dEfficiency : null,
+      dEfficiencyComparable: comparableToBaseline,
       dEfficiencyDrop,
       maxPrimaryCorr: reportedAlias.maxPrimaryCorr,
       maxBlockConfounding: reportedAlias.maxBlockConfounding,

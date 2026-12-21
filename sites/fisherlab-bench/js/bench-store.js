@@ -49,8 +49,13 @@ export class BenchStore {
       return { ok: false, field: "blocks", reason: "blocks must be an integer between 1 and 4." };
     }
 
+    let plan;
+    try {
+      plan = generateFactorialPlan({ title, factors, fractionPower, replicates, blocks, seed });
+    } catch (err) {
+      return { ok: false, field: "blocks", reason: String(err?.message || err) };
+    }
     this._pushUndo();
-    const plan = generateFactorialPlan({ title, factors, fractionPower, replicates, blocks, seed });
     const privateLabels = Array.isArray(args.privateLabels) ? args.privateLabels : [];
     const privateFactorMap = {};
     plan.factorCodes.forEach((code, idx) => {

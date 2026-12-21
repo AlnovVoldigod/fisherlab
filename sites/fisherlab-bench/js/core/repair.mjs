@@ -10,6 +10,10 @@ function isActiveRun(run) {
   return run.status !== "spoiled" && run.status !== "dropped";
 }
 
+function isCompletedMeasuredRun(run) {
+  return run.status === "completed" && run.y !== null && run.y !== undefined && Number.isFinite(Number(run.y));
+}
+
 function isOffTarget(run, factorCodes) {
   if (!run.actualLevels || !run.plannedLevels) return false;
   return factorCodes.some((c) => Math.abs(Number(run.actualLevels[c]) - Number(run.plannedLevels[c])) > 1e-6);
@@ -28,41 +32,54 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
   const shiftedBlockRuns = activeRuns.filter((r) => Number(r.block) !== Number(r.plannedBlock));
   const offTargetRuns = activeRuns.filter((r) => isOffTarget(r, factorCodes));
   const plannedRescueRuns = activeRuns.filter(
-    (r) => r.origin === "repair" && (r.y === null || r.y === undefined || !Number.isFinite(Number(r.y))),
+    (r) => r.origin === "repair" && !isCompletedMeasuredRun(r),
   );
   const measuredRescueRuns = activeRuns.filter(
-    (r) => r.origin === "repair" && r.y !== null && r.y !== undefined && Number.isFinite(Number(r.y)),
+    (r) => r.origin === "repair" && isCompletedMeasuredRun(r),
   );
-  const measuredRuns = activeRuns.filter(
-    (r) => r.y !== null && r.y !== undefined && Number.isFinite(Number(r.y)),
-  );
+  const measuredRuns = activeRuns.filter(isCompletedMeasuredRun);
 
   const plannedBlocks = Array.from(new Set(plan.runs.map((r) => Number(r.plannedBlock ?? 1)))).sort((a, b) => a - b);
   const plannedBlockSet = new Set(plannedBlocks);
   const currentBlocks = new Set(activeRuns.map((r) => Number(r.block ?? r.plannedBlock ?? 1)));
-  const lockedBlocks = Array.from(new Set([...plannedBlocks, ...currentBlocks])).sort((a, b) => a - b);
+  const unplannedBlocks = Array.from(currentBlocks).filter((b) => !plannedBlockSet.has(b)).sort((a, b) => a - b);
+  const unplannedBlockRuns = activeRuns.filter((r) => !plannedBlockSet.has(Number(r.block ?? r.plannedBlock ?? 1)));
   const emptyPlannedBlocks = plannedBlocks.filter((b) => !currentBlocks.has(b));
-  const unplannedBlockAdded = Array.from(currentBlocks).some((b) => !plannedBlockSet.has(b));
+  const unplannedBlockAdded = unplannedBlocks.length > 0;
+  const expandedBlocks = Array.from(new Set([...plannedBlocks, ...currentBlocks])).sort((a, b) => a - b);
 
   const baselineAlias = computeAliasMatrix(baselineRuns, factorCodes, {
     includeBlock: options.includeBlock ?? "auto",
     lockedBlocks: plannedBlocks,
+    strictLockedBlocks: true,
     usePlannedLevels: true,
   });
+  // Locked protocol model: NEVER silently expands to extra columns when a run moves to an unplanned block (e.g., B3)!
   const currentAlias = computeAliasMatrix(activeRuns, factorCodes, {
     includeBlock: options.includeBlock ?? "auto",
-    lockedBlocks,
+    lockedBlocks: plannedBlocks,
+    strictLockedBlocks: true,
     usePlannedLevels: false,
   });
+  // Separate expanded block analysis ONLY when unplanned blocks exist (explicitly marked as a DIFFERENT model)
+  const expandedBlockModel = unplannedBlockAdded
+    ? computeAliasMatrix(activeRuns, factorCodes, {
+        includeBlock: "auto",
+        lockedBlocks: expandedBlocks,
+        strictLockedBlocks: false,
+        usePlannedLevels: false,
+      })
+    : null;
   const measuredAlias = measuredRuns.length > 0
     ? computeAliasMatrix(measuredRuns, factorCodes, {
         includeBlock: options.includeBlock ?? "auto",
-        lockedBlocks,
+        lockedBlocks: plannedBlocks,
+        strictLockedBlocks: true,
         usePlannedLevels: false,
       })
     : null;
 
-  const dEffDrop = currentAlias.fullRank
+  const dEffDrop = (currentAlias.fullRank && baselineAlias.fullRank && !unplannedBlockAdded)
     ? roundNum((baselineAlias.dEfficiency ?? 0) - (currentAlias.dEfficiency ?? 0), 2)
     : null;
   const aliasIncrease = roundNum(
@@ -125,14 +142,22 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
     : "No execution deviations detected; all planned runs remain in their scheduled blocks.";
 
   let whatCanBeConcluded;
+  const depStrings = (currentAlias.linearDependencies ?? []).map((d) => d.relation);
   if (!currentAlias.fullRank) {
     const emptyNote = emptyPlannedBlocks.length
       ? ` Block ${emptyPlannedBlocks.join(", ")} has 0 active runs, so its block contrast cannot be separated from the intercept.`
       : "";
+    const pairNote = depStrings.length
+      ? ` Inseparable linear pairs: [${depStrings.join("; ")}].`
+      : ` Cannot estimate [${currentAlias.unestimableTerms.join(", ")}].`;
     const altModelNote = emptyPlannedBlocks.length
       ? ` Dropping the block column to fit a reduced ${currentAlias.requiredRank - emptyPlannedBlocks.length}-term model is a different model, NOT a recovered original experiment.`
       : "";
-    whatCanBeConcluded = `Locked ${currentAlias.requiredRank}-term protocol model lost rank (${currentAlias.rank}/${currentAlias.requiredRank}): cannot estimate [${currentAlias.unestimableTerms.join(", ")}].${emptyNote} D-efficiency is not comparable under the locked model until rescue runs are executed and measured.${altModelNote}`;
+    whatCanBeConcluded = `Locked ${currentAlias.requiredRank}-term protocol model lost rank (${currentAlias.rank}/${currentAlias.requiredRank}).${pairNote}${emptyNote} D-efficiency is not comparable under the locked model until rescue runs are executed and measured.${altModelNote}`;
+  } else if (unplannedBlockAdded) {
+    const expRank = expandedBlockModel ? `${expandedBlockModel.rank}/${expandedBlockModel.requiredRank}` : "N/A";
+    const expDeff = expandedBlockModel?.fullRank ? `${expandedBlockModel.dEfficiency}%` : "N/A";
+    whatCanBeConcluded = `Unplanned block(s) [B${unplannedBlocks.join(", B")}] introduced by [${unplannedBlockRuns.map((r) => r.runId).join(", ")}]. Under the locked ${currentAlias.requiredRank}-term protocol model (blocks [${plannedBlocks.join(", ")}] only, ${currentAlias.inModelRunCount} in-block runs), rank is ${currentAlias.rank}/${currentAlias.requiredRank} (D-eff ${currentAlias.dEfficiency}%). Separate expanded ${expandedBlockModel?.requiredRank}-column model across blocks [${expandedBlocks.join(", ")}] has rank ${expRank} (D-eff ${expDeff}, NOT comparable to the locked ${baselineAlias.requiredRank}-column baseline).`;
   } else if (severity === "confounded") {
     const biasedTerms = affectedTerms.map((t) => t.term).join(", ") || factorCodes.join(", ");
     const hasVifInflation = currentAlias.maxVif !== null && currentAlias.maxVif > 1.01;
@@ -167,11 +192,14 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
     spoiledRunIds: spoiledRuns.map((r) => r.runId),
     shiftedBlockRunIds: shiftedBlockRuns.map((r) => r.runId),
     offTargetRunIds: offTargetRuns.map((r) => r.runId),
-    lockedBlocks,
+    lockedBlocks: plannedBlocks,
+    unplannedBlocks,
+    unplannedBlockRunIds: unplannedBlockRuns.map((r) => r.runId),
     emptyPlannedBlocks,
     unplannedBlockAdded,
     baseline: baselineAlias,
     current: currentAlias,
+    expandedBlockModel,
     measuredOnly: measuredAlias,
     dEfficiencyDrop: dEffDrop,
     aliasIncrease,
@@ -255,21 +283,23 @@ function makeRepairRun(levels, block, idx, strategyId) {
   };
 }
 
-function scoreAugmented(activeRuns, repairRuns, factorCodes, includeBlock, lockedBlocks) {
+function scoreAugmented(activeRuns, repairRuns, factorCodes, includeBlock, lockedBlocks, strictLockedBlocks = false) {
   const combined = [...activeRuns, ...repairRuns];
   const alias = computeAliasMatrix(combined, factorCodes, {
     includeBlock,
     lockedBlocks,
+    strictLockedBlocks,
     usePlannedLevels: false,
   });
   const mat = buildModelMatrix(combined, factorCodes, {
     includeBlock,
     lockedBlocks,
+    strictLockedBlocks,
     include2FI: false,
     usePlannedLevels: false,
   });
   const q = computeDesignQuality(mat.X);
-  // Composite objective: full rank first, then D-efficiency, then low primary corr & low 2FI alias
+  // Composite objective: full rank first, then D-efficiency, then low primary cosine & low 2FI alias
   const score = (q.fullRank ? 10000 : q.rank * 500)
     + (q.dEfficiency * 10)
     - ((alias.maxPrimaryCorr ?? 1) * 400)
@@ -287,17 +317,23 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   const includeBlock = options.includeBlock ?? "auto";
   const diagnosis = diagnoseRunSheet(plan, currentRuns, { includeBlock });
   const lockedBlocks = diagnosis.lockedBlocks;
+  const evalBlocks = diagnosis.unplannedBlockAdded
+    ? Array.from(new Set([...lockedBlocks, ...diagnosis.unplannedBlocks])).sort((a, b) => a - b)
+    : lockedBlocks;
   const activeRuns = currentRuns.filter(isActiveRun);
   const spoiledRuns = currentRuns.filter((r) => !isActiveRun(r));
 
   // If an entire planned block was emptied, schedule rescue runs in that missing block first;
-  // otherwise execute rescues in the latest active block (e.g., Shift 2 / Day 2).
+  // otherwise execute rescues in the latest active block (or planned max block).
   const existingBlocks = currentRuns.map((r) => Number(r.block ?? r.plannedBlock ?? 1));
   const repairBlock = options.repairBlock ?? (
     diagnosis.emptyPlannedBlocks.length > 0
       ? diagnosis.emptyPlannedBlocks[0]
       : Math.max(1, ...existingBlocks)
   );
+  const strictEval = !diagnosis.unplannedBlockAdded;
+  // Scale stopping target to the design's OWN baseline D-efficiency (crucial for 3+/4-block indicator coding!)
+  const targetDeff = Math.max(20, (diagnosis.baseline.dEfficiency || 100) * 0.88);
 
   const strategies = [];
 
@@ -306,7 +342,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     const exactRuns = spoiledRuns.map((r, idx) =>
       makeRepairRun(r.plannedLevels, repairBlock, idx + 1, "exact_rerun"),
     );
-    const evalExact = scoreAugmented(activeRuns, exactRuns, factorCodes, includeBlock, lockedBlocks);
+    const evalExact = scoreAugmented(activeRuns, exactRuns, factorCodes, includeBlock, evalBlocks, strictEval);
     strategies.push({
       id: "exact_rerun",
       name: "Exact Re-run of Spoiled Treatments",
@@ -328,11 +364,11 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     });
   }
 
-  // Strategy 2: Minimum D-Optimal Rescue (sequential greedy / exact pair search up to maxBudget)
+  // Strategy 2: Composite-Score Rescue (bounded search up to maxBudget)
+  // Monotonicity rule: NEVER add extra runs unless they strictly improve rank OR meaningfully improve D-eff / VIF / confounding!
   const maxBudget = Math.min(4, Math.max(2, spoiledRuns.length + (diagnosis.unplannedBlockAdded ? 1 : 0)));
   const candidates = buildCandidateVertices(plan, currentRuns);
 
-  // Search 1-run, then 2-run (and up to maxBudget) to find the MINIMUM run count that restores rank & high efficiency
   let bestDOpt = null;
   const chosenGreedy = [];
   for (let step = 1; step <= maxBudget; step += 1) {
@@ -343,7 +379,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
         ...chosenGreedy,
         makeRepairRun(cand.levels, repairBlock, step, "d_optimal_rescue"),
       ];
-      const ev = scoreAugmented(activeRuns, trialRuns, factorCodes, includeBlock, lockedBlocks);
+      const ev = scoreAugmented(activeRuns, trialRuns, factorCodes, includeBlock, evalBlocks, strictEval);
       if (!bestEval || ev.score > bestEval.score) {
         bestEval = ev;
         bestCand = cand;
@@ -351,20 +387,29 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     }
     if (bestCand) {
       chosenGreedy.push(makeRepairRun(bestCand.levels, repairBlock, step, "d_optimal_rescue"));
-      // Stop early once we restore full rank with >= 88% D-efficiency & low confounding
-      bestDOpt = { runs: chosenGreedy.slice(), eval: bestEval };
+      const shouldAdopt = !bestDOpt
+        || (!bestDOpt.eval.alias.fullRank && bestEval.alias.fullRank)
+        || (!bestDOpt.eval.alias.fullRank && bestEval.alias.rank > bestDOpt.eval.alias.rank)
+        || (bestDOpt.eval.alias.fullRank && bestEval.alias.fullRank && (
+          bestEval.alias.dEfficiency > bestDOpt.eval.alias.dEfficiency + 1.0
+          || ((bestDOpt.eval.alias.maxVif ?? Infinity) - (bestEval.alias.maxVif ?? Infinity)) > 0.15
+          || ((bestDOpt.eval.alias.maxBlockConfounding ?? 0) - (bestEval.alias.maxBlockConfounding ?? 0)) > 0.1
+        ) && bestEval.score > bestDOpt.eval.score + 20);
+      if (shouldAdopt) {
+        bestDOpt = { runs: chosenGreedy.slice(), eval: bestEval };
+      }
       if (
-        bestEval.alias.fullRank
-        && bestEval.alias.dEfficiency >= 88
-        && bestEval.alias.maxPrimaryCorr <= 0.25
-        && bestEval.alias.maxBlockConfounding <= 0.25
+        bestDOpt.eval.alias.fullRank
+        && bestDOpt.eval.alias.dEfficiency >= targetDeff
+        && bestDOpt.eval.alias.maxPrimaryCorr <= 0.25
+        && bestDOpt.eval.alias.maxBlockConfounding <= 0.25
       ) {
         break;
       }
     }
   }
 
-  // For 2-run budget on k <= 4, also check exact best pair (avoids greedy local optima!)
+  // For 2-run budget on k <= 4, also check exact best pair ONLY if 1-run did not already meet target cleanly
   if (factorCodes.length <= 4 && (!bestDOpt || bestDOpt.runs.length >= 2) && candidates.length <= 16) {
     let bestPairEval = null;
     let bestPairRuns = null;
@@ -374,7 +419,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
           makeRepairRun(candidates[i].levels, repairBlock, 1, "d_optimal_rescue"),
           makeRepairRun(candidates[j].levels, repairBlock, 2, "d_optimal_rescue"),
         ];
-        const ev = scoreAugmented(activeRuns, pairRuns, factorCodes, includeBlock, lockedBlocks);
+        const ev = scoreAugmented(activeRuns, pairRuns, factorCodes, includeBlock, evalBlocks, strictEval);
         if (!bestPairEval || ev.score > bestPairEval.score) {
           bestPairEval = ev;
           bestPairRuns = pairRuns;
@@ -408,7 +453,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     });
   }
 
-  // Strategy 3: Targeted Foldover Augmentation (4-run mini-foldover on worst confounded factor)
+  // Strategy 3: Targeted Foldover Augmentation (up to 4-run mini-foldover on worst confounded factor)
   const targetFactor = diagnosis.affectedTerms.find((t) => factorCodes.includes(t.term))?.term ?? factorCodes[0];
   const foldCount = Math.min(4, Math.max(2, Math.floor(plan.runs.length / 2)));
   const foldPool = spoiledRuns.length > 0 ? [...spoiledRuns, ...activeRuns] : activeRuns;
@@ -423,7 +468,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     foldRuns.push(makeRepairRun(flipped, repairBlock, foldRuns.length + 1, "targeted_foldover"));
   }
   if (foldRuns.length > 0) {
-    const evalFold = scoreAugmented(activeRuns, foldRuns, factorCodes, includeBlock, lockedBlocks);
+    const evalFold = scoreAugmented(activeRuns, foldRuns, factorCodes, includeBlock, evalBlocks, strictEval);
     strategies.push({
       id: "targeted_foldover",
       name: `Targeted Foldover (De-alias ${targetFactor})`,
@@ -445,13 +490,39 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     });
   }
 
-  // Honest comparison: detect when Minimum D-Optimal matches Exact Re-run (no optimizer advantage!)
+  // Pareto dominance guard: NEVER recommend a strictly more expensive strategy when a cheaper full-rank strategy beats or matches BOTH D-eff & VIF!
+  for (const a of strategies) {
+    for (const b of strategies) {
+      if (a === b || !b.restoresFullRank) continue;
+      const bCheaper = b.runsToAdd < a.runsToAdd;
+      const bDeffAtLeast = b.dEfficiencyAfter >= a.dEfficiencyAfter - 0.05;
+      const bVifAtMost = (b.maxVifAfter ?? Infinity) <= (a.maxVifAfter ?? Infinity) + 0.02;
+      if (bCheaper && bDeffAtLeast && bVifAtMost) {
+        a._score = Math.min(a._score, b._score - 500);
+      }
+    }
+  }
+
+  // Honest comparison: handle zero-viable-repair case first (e.g., all runs lost!)
+  const anyRestoresRank = strategies.some((s) => s.restoresFullRank);
   const exactStrat = strategies.find((s) => s.id === "exact_rerun") || null;
   const dOptStrat = strategies.find((s) => s.id === "d_optimal_rescue") || null;
   const foldStrat = strategies.find((s) => s.id === "targeted_foldover") || null;
 
   let parityWithExact = false;
   let honestTradeoff = "All repair runs below are added as PLANNED (unmeasured) rows; their projected metrics take effect only after you execute and record y.";
+
+  if (!anyRestoresRank) {
+    honestTradeoff = `No bounded repair option restores full rank for the locked ${diagnosis.current.requiredRank}-term model (${activeRuns.length} usable run(s) remaining). Do not apply a partial rescue; re-run the preregistered protocol from scratch.`;
+    return {
+      diagnosis,
+      repairBlock,
+      recommendedId: null,
+      parityWithExact: false,
+      honestTradeoff,
+      strategies: strategies.map(({ _score, ...rest }) => ({ ...rest, recommended: false })),
+    };
+  }
 
   if (exactStrat && dOptStrat) {
     const sameCount = exactStrat.runsToAdd === dOptStrat.runsToAdd;
@@ -463,33 +534,33 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     parityWithExact = sameCount && sameDeff && sameVif && sameBlk;
 
     if (parityWithExact) {
-      // Tie-break honestly in favor of the simpler Exact Re-run when optimizer gives zero extra gain
       exactStrat._score = Math.max(exactStrat._score, dOptStrat._score + 1);
       honestTradeoff = `True parity: Composite-Score Rescue (+${dOptStrat.runsToAdd}) matches Exact Re-run (+${exactStrat.runsToAdd}) on every metric (${exactStrat.dEfficiencyAfter}% projected D-eff, max VIF ${exactStrat.maxVifAfter ?? "∞"}, max block |cos| ${exactStrat.maxBlockConfoundingAfter}). The search gives no advantage here — repeating the spoiled treatment is simpler.`;
+    } else if (exactStrat.restoresFullRank && exactStrat.runsToAdd < dOptStrat.runsToAdd && exactStrat.dEfficiencyAfter >= dOptStrat.dEfficiencyAfter - 0.05) {
+      exactStrat._score = Math.max(exactStrat._score, dOptStrat._score + 500);
+      honestTradeoff = `Exact Re-run (+${exactStrat.runsToAdd}: ${exactStrat.dEfficiencyAfter}% D-eff, max VIF ${exactStrat.maxVifAfter ?? "∞"}) dominates Composite-Score Rescue (+${dOptStrat.runsToAdd}: ${dOptStrat.dEfficiencyAfter}% D-eff, max VIF ${dOptStrat.maxVifAfter ?? "∞"}) with fewer runs and equal or better metrics.`;
     } else if (sameCount && sameDeff && ((dOptStrat.maxBlockConfoundingAfter ?? 1) < (exactStrat.maxBlockConfoundingAfter ?? 1) - 0.02 || ((dOptStrat.maxVifAfter ?? Infinity) < (exactStrat.maxVifAfter ?? Infinity) - 0.02))) {
       honestTradeoff = `Same D-efficiency (${dOptStrat.dEfficiencyAfter}% vs ${exactStrat.dEfficiencyAfter}% — NOT a D-efficiency win), but Composite-Score Rescue (+${dOptStrat.runsToAdd} planned) lowers block confounding (${exactStrat.maxBlockConfoundingAfter} -> ${dOptStrat.maxBlockConfoundingAfter}) and max VIF (${exactStrat.maxVifAfter ?? "∞"} -> ${dOptStrat.maxVifAfter ?? "∞"}) at the same +${dOptStrat.runsToAdd} run cost.`;
-    } else if (dOptStrat.runsToAdd < exactStrat.runsToAdd && dOptStrat.dEfficiencyAfter < exactStrat.dEfficiencyAfter - 0.05) {
+    } else if (dOptStrat.runsToAdd < exactStrat.runsToAdd && dOptStrat.restoresFullRank && dOptStrat.dEfficiencyAfter < exactStrat.dEfficiencyAfter - 0.05) {
       honestTradeoff = `Budget trade-off: Composite-Score Rescue restores full rank with ${exactStrat.runsToAdd - dOptStrat.runsToAdd} fewer planned run(s) (+${dOptStrat.runsToAdd} -> ${dOptStrat.dEfficiencyAfter}% D-eff, max VIF ${dOptStrat.maxVifAfter ?? "∞"}) than Exact Re-run (+${exactStrat.runsToAdd} -> ${exactStrat.dEfficiencyAfter}% D-eff, max VIF ${exactStrat.maxVifAfter ?? "∞"}).`;
-    } else if (dOptStrat.dEfficiencyAfter > exactStrat.dEfficiencyAfter + 0.05 || dOptStrat.runsToAdd < exactStrat.runsToAdd || (dOptStrat.restoresFullRank && !exactStrat.restoresFullRank)) {
+    } else if (dOptStrat.restoresFullRank && (dOptStrat.dEfficiencyAfter > exactStrat.dEfficiencyAfter + 0.05 || !exactStrat.restoresFullRank)) {
       const gain = roundNum(dOptStrat.dEfficiencyAfter - exactStrat.dEfficiencyAfter, 2);
-      const fewerNote = dOptStrat.runsToAdd < exactStrat.runsToAdd
-        ? ` using ${exactStrat.runsToAdd - dOptStrat.runsToAdd} fewer planned run(s) (+${dOptStrat.runsToAdd} vs +${exactStrat.runsToAdd})`
-        : "";
-      honestTradeoff = `Composite-search advantage: Rescue (+${dOptStrat.runsToAdd} planned) projects ${dOptStrat.dEfficiencyAfter}% D-eff (${gain >= 0 ? `+${gain}` : gain}% vs Exact Re-run's ${exactStrat.dEfficiencyAfter}%, max VIF ${dOptStrat.maxVifAfter ?? "∞"} vs ${exactStrat.maxVifAfter ?? "∞"})${fewerNote}.`;
+      honestTradeoff = `Composite-search advantage: Rescue (+${dOptStrat.runsToAdd} planned) projects ${dOptStrat.dEfficiencyAfter}% D-eff (${gain >= 0 ? `+${gain}` : gain}% vs Exact Re-run's ${exactStrat.dEfficiencyAfter}%, max VIF ${dOptStrat.maxVifAfter ?? "∞"} vs ${exactStrat.maxVifAfter ?? "∞"}).`;
     } else {
       honestTradeoff = `Exact Re-run (+${exactStrat.runsToAdd}: ${exactStrat.dEfficiencyAfter}% D-eff, max VIF ${exactStrat.maxVifAfter ?? "∞"}) vs Composite-Score Rescue (+${dOptStrat.runsToAdd}: ${dOptStrat.dEfficiencyAfter}% D-eff, max VIF ${dOptStrat.maxVifAfter ?? "∞"}).`;
     }
     if (foldStrat) {
       const ratio = dOptStrat.runsToAdd > 0 ? roundNum(foldStrat.runsToAdd / dOptStrat.runsToAdd, 1) : foldStrat.runsToAdd;
-      honestTradeoff += ` Targeted Foldover (+${foldStrat.runsToAdd} planned runs, ${ratio}x cost) projects ${foldStrat.dEfficiencyAfter}% D-eff (max VIF ${foldStrat.maxVifAfter ?? "∞"}), and remains unproven until all ${foldStrat.runsToAdd} runs are executed and measured.`;
+      honestTradeoff += ` Targeted Foldover (+${foldStrat.runsToAdd} planned runs, ${ratio}x cost) projects ${foldStrat.restoresFullRank ? `${foldStrat.dEfficiencyAfter}% D-eff` : "N/A (rank lost)"} (max VIF ${foldStrat.maxVifAfter ?? "∞"}), and remains unproven until all ${foldStrat.runsToAdd} runs are executed and measured.`;
     }
   } else if (dOptStrat && foldStrat) {
-    honestTradeoff = `No spoiled runs to repeat; Minimum D-Optimal (+${dOptStrat.runsToAdd} planned) projects ${dOptStrat.dEfficiencyAfter}% D-eff vs Targeted Foldover (+${foldStrat.runsToAdd} planned) at ${foldStrat.dEfficiencyAfter}%. Rescue runs require actual lab execution before improving ANOVA.`;
+    honestTradeoff = `No spoiled runs to repeat; Composite-Score Rescue (+${dOptStrat.runsToAdd} planned) projects ${dOptStrat.dEfficiencyAfter}% D-eff vs Targeted Foldover (+${foldStrat.runsToAdd} planned) at ${foldStrat.dEfficiencyAfter}%. Rescue runs require actual lab execution before improving ANOVA.`;
   }
 
-  // Pick deterministic recommendation (prefer simpler strategy on ties)
+  // Pick deterministic recommendation (prefer simpler strategy on ties; never recommend a rank-deficient option)
   strategies.sort((a, b) => b._score - a._score);
-  const recommendedId = strategies.length ? strategies[0].id : null;
+  const topFullRank = strategies.find((s) => s.restoresFullRank) || null;
+  const recommendedId = topFullRank ? topFullRank.id : null;
   const cleanStrategies = strategies.map(({ _score, ...rest }) => ({
     ...rest,
     recommended: rest.id === recommendedId,

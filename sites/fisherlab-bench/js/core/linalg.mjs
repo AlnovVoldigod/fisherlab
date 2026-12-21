@@ -229,6 +229,88 @@ export function columnPivotRank(X, tol = 1e-9) {
 }
 
 /**
+ * Identifies exact linear-dependence relationships (e.g., "A = B", "Block(2 vs 1) = C",
+ * or "Block(2 vs 1) = -Intercept") for every dependent column in a rank-deficient matrix X.
+ */
+export function findLinearDependencies(X, termNames = [], rankInfo = null) {
+  const rows = X.length;
+  const cols = rows ? X[0].length : 0;
+  const info = rankInfo ?? columnPivotRank(X);
+  if (!info.dependentCols.length || cols === 0) return [];
+
+  const names = termNames.length === cols
+    ? termNames
+    : Array.from({ length: cols }, (_, i) => `Col${i}`);
+
+  const ind = info.independentCols;
+  const results = [];
+
+  let Xind = null;
+  let invInd = null;
+  let XtInd = null;
+  if (ind.length > 0 && rows > 0) {
+    Xind = X.map((row) => ind.map((c) => row[c]));
+    XtInd = transpose(Xind);
+    invInd = invertMatrix(gramMatrix(Xind));
+  }
+
+  for (const depIdx of info.dependentCols) {
+    const depName = names[depIdx];
+    if (!invInd || !XtInd || rows === 0) {
+      results.push({
+        dependentTerm: depName,
+        relatedTerms: [depName],
+        relation: `${depName} = 0 (insufficient runs)`,
+      });
+      continue;
+    }
+    const colVec = X.map((row) => row[depIdx]);
+    const coef = matVec(invInd, matVec(XtInd, colVec));
+    const contributors = [];
+    for (let k = 0; k < ind.length; k += 1) {
+      if (Math.abs(coef[k]) > 1e-6) {
+        contributors.push({ name: names[ind[k]], weight: roundNum(coef[k], 4) });
+      }
+    }
+
+    if (contributors.length === 0) {
+      results.push({
+        dependentTerm: depName,
+        relatedTerms: [depName],
+        relation: `${depName} = 0 (all active entries zero)`,
+      });
+    } else if (contributors.length === 1 && Math.abs(contributors[0].weight - 1) < 1e-4) {
+      results.push({
+        dependentTerm: depName,
+        relatedTerms: [contributors[0].name, depName],
+        relation: `${contributors[0].name} = ${depName}`,
+      });
+    } else if (contributors.length === 1 && Math.abs(contributors[0].weight + 1) < 1e-4) {
+      results.push({
+        dependentTerm: depName,
+        relatedTerms: [contributors[0].name, depName],
+        relation: `${depName} = -${contributors[0].name}`,
+      });
+    } else {
+      const expr = contributors
+        .map((c, idx) => {
+          const absW = Math.abs(c.weight);
+          const coeffStr = Math.abs(absW - 1) < 1e-4 ? "" : `${absW}*`;
+          const sign = c.weight < 0 ? (idx === 0 ? "-" : " - ") : (idx === 0 ? "" : " + ");
+          return `${sign}${coeffStr}${c.name}`;
+        })
+        .join("");
+      results.push({
+        dependentTerm: depName,
+        relatedTerms: [...contributors.map((c) => c.name), depName],
+        relation: `${depName} = ${expr}`,
+      });
+    }
+  }
+  return results;
+}
+
+/**
  * Computes D-efficiency (%) for a design matrix X with coded columns in [-1, 1]:
  * D_eff = 100 * (det(X^T X)^(1/p)) / N
  */

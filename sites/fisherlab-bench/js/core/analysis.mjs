@@ -3,6 +3,7 @@
 
 import {
   computeDesignQuality,
+  findLinearDependencies,
   fitOLS,
   fTestPValue,
   gramMatrix,
@@ -24,14 +25,23 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
   const primary = buildModelMatrix(activeRuns, factorCodes, {
     includeBlock: options.includeBlock ?? "auto",
     lockedBlocks: options.lockedBlocks,
+    strictLockedBlocks: options.strictLockedBlocks === true,
     include2FI: false,
     include3FI: false,
     usePlannedLevels: options.usePlannedLevels ?? false,
   });
 
+  const usedRuns = primary.effectiveRuns ?? activeRuns;
   const quality = computeDesignQuality(primary.X);
   const primaryNames = primary.terms.map((t) => t.name);
   const unestimableTerms = quality.dependentCols.map((idx) => primaryNames[idx]);
+  const linearDependencies = !quality.fullRank
+    ? findLinearDependencies(primary.X, primaryNames, {
+        rank: quality.rank,
+        independentCols: quality.independentCols,
+        dependentCols: quality.dependentCols,
+      })
+    : [];
 
   // Build 2FI secondary matrix X2
   const secondaryTerms = [];
@@ -43,7 +53,7 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
       });
     }
   }
-  const X2 = activeRuns.map((run) => {
+  const X2 = usedRuns.map((run) => {
     const lv = options.usePlannedLevels ? run.plannedLevels : (run.actualLevels ?? run.plannedLevels);
     return secondaryTerms.map((t) => Number(lv[t.factors[0]]) * Number(lv[t.factors[1]]));
   });
@@ -52,7 +62,7 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
   let maxMainAlias = null;
   const nonZeroAliases = [];
 
-  if (quality.fullRank && activeRuns.length >= primary.terms.length) {
+  if (quality.fullRank && usedRuns.length >= primary.terms.length) {
     const XtX = gramMatrix(primary.X);
     const inv = invertMatrix(XtX);
     if (inv) {
@@ -92,7 +102,7 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
       let dot = 0;
       let na = 0;
       let nb = 0;
-      for (let r = 0; r < activeRuns.length; r += 1) {
+      for (let r = 0; r < usedRuns.length; r += 1) {
         const va = primary.X[r][a];
         const vb = primary.X[r][b];
         dot += va * vb;
@@ -121,17 +131,21 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
 
   return {
     activeRunCount: activeRuns.length,
+    inModelRunCount: usedRuns.length,
     modelBlocks: primary.modelBlocks,
     observedBlocks: primary.uniqueBlocks,
     emptyLockedBlocks: primary.emptyLockedBlocks,
+    unplannedBlocks: primary.unplannedBlocks ?? [],
+    outOfModelRunIds: primary.outOfModelRunIds ?? [],
     primaryTerms: primaryNames,
     secondaryTerms: secondaryTerms.map((t) => t.name),
     rank: quality.rank,
     requiredRank: primary.terms.length,
     fullRank: quality.fullRank,
     unestimableTerms,
+    linearDependencies,
     dEfficiency: quality.fullRank ? roundNum(quality.dEfficiency, 2) : 0,
-    dEfficiencyComparable: quality.fullRank,
+    dEfficiencyComparable: quality.fullRank && (primary.unplannedBlocks?.length ?? 0) === 0,
     vifs: Object.fromEntries(primaryNames.map((name, idx) => [name, quality.vifs[idx] === Infinity ? null : roundNum(quality.vifs[idx], 3)])),
     maxVif: quality.maxVif === Infinity ? null : roundNum(quality.maxVif, 3),
     infiniteVif: quality.maxVif === Infinity || !quality.fullRank,
