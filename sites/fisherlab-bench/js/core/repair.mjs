@@ -510,10 +510,21 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   }
   if (foldRuns.length > 0) {
     const evalFold = scoreAugmented(activeRuns, foldRuns, factorCodes, includeBlock, evalBlocks, strictEval);
+    const i = before.primaryTerms.indexOf(targetFactor);
+    const targetAliasWorsened = before.matrix && evalFold.alias.matrix && i >= 0
+      ? before.secondaryTerms.map((term, j) => ({
+        term,
+        before: Math.abs(before.matrix[i][j]),
+        after: Math.abs(evalFold.alias.matrix[i][j]),
+      })).filter((metric) => metric.after - metric.before > 0.0002)
+        .sort((a, b) => (b.after - b.before) - (a.after - a.before))[0] ?? null
+      : null;
     strategies.push({
       id: "targeted_foldover",
-      name: `Targeted Foldover (De-alias ${targetFactor})`,
-      summary: "Schedule sign-flipped combinations and inspect the resulting alias metrics.",
+      name: `Targeted Foldover (flip ${targetFactor})`,
+      summary: "Trial sign-flipped combinations; alias can improve or worsen.",
+      targetFactor,
+      targetAliasWorsened,
       runsToAdd: foldRuns.length,
       totalRunsAfter: activeRuns.length + foldRuns.length,
       restoresFullRank: evalFold.alias.fullRank,

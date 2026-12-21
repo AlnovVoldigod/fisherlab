@@ -41,8 +41,8 @@ export class BenchStore {
     const fractionPower = Number(args.fractionPower ?? 1);
     const blocks = Number(args.blocks ?? 1);
     const replicates = Number(args.replicates ?? 1);
-    const seed = String(args.seed ?? `custom-${Date.now().toString(36)}`).trim();
-    const title = String(args.title ?? `Custom 2^(${factors}-${fractionPower}) Experiment`).trim();
+    const seed = String(args.seed ?? `custom-${Date.now().toString(36)}`).trim().slice(0, 120);
+    const title = String(args.title ?? `Custom 2^(${factors}-${fractionPower}) Experiment`).trim().slice(0, 120);
 
     if (!Number.isInteger(factors) || factors < 2 || factors > 7) {
       return { ok: false, field: "factors", reason: "factors must be an integer between 2 and 7." };
@@ -63,7 +63,7 @@ export class BenchStore {
     } catch (err) {
       return { ok: false, field: "blocks", reason: String(err?.message || err) };
     }
-    this._pushUndo();
+    this._pushUndo(true);
     const privateLabels = Array.isArray(args.privateLabels) ? args.privateLabels : [];
     const privateFactorMap = {};
     plan.factorCodes.forEach((code, idx) => {
@@ -91,6 +91,7 @@ export class BenchStore {
     this.privateHypothesis = String(args.privateHypothesis ?? "Local browser-only hypothesis (never transmitted).").slice(0, 200);
     this.viewMode = "run_sheet";
     this.lockedEnvelope = null;
+    this.lastSealReceipt = null;
     this.lastRepairProposal = null;
     this.replicationSheet = null;
     this.replicationComparison = null;
@@ -111,10 +112,13 @@ export class BenchStore {
 
   currentProtocolKey() {
     const id = this.lockedEnvelope?.protocolId ?? this.linkedProtocolId ?? "UNREGISTERED";
-    return `${this.presetId}|${id}|${this.plan?.seed ?? ""}`;
+    const plan = this.plan;
+    return JSON.stringify([this.presetId, id, plan.title, plan.seed, plan.factors, plan.fractionPower,
+      plan.replicates, plan.blocks, plan.generators, this.lockedEnvelope?.commitmentSha256 ?? null]);
   }
 
   async prepareReplicationSheet(seed = "independent-lab-b", mode = "blank") {
+    seed = String(seed).slice(0, 120);
     const protocolKey = this.currentProtocolKey();
     const request = (this.replicationRequest ?? 0) + 1;
     this.replicationRequest = request;
@@ -145,6 +149,7 @@ export class BenchStore {
       return { ...r, y, status };
     });
 
+    this._pushUndo(true);
     this.replicationSheet = {
       ...sheet,
       runs,
@@ -170,6 +175,8 @@ export class BenchStore {
     }
     const r = this.replicationSheet.runs.find((x) => x.runId === runId);
     if (!r) return { ok: false, reason: `Run ${runId} not found in replication sheet.` };
+    if (r.y === value) return { ok: true, comparison: this.replicationComparison };
+    this._pushUndo(true);
     r.y = value;
     r.status = value !== null ? "completed" : "planned";
     this.recomputeReplicationComparison();
@@ -206,7 +213,7 @@ export class BenchStore {
     return this.replicationComparison;
   }
 
-  _snapshot() {
+  _snapshot(includeReplication = false) {
     return {
       presetId: this.presetId,
       label: this.label,
@@ -225,16 +232,17 @@ export class BenchStore {
       lastSealReceipt: this.lastSealReceipt ? structuredClone(this.lastSealReceipt) : null,
       viewMode: this.viewMode,
       repairAvailability: this.repairAvailability?.slice() ?? null,
+      ...(includeReplication && { replicationSheet: structuredClone(this.replicationSheet) }),
     };
   }
 
-  _pushUndo() {
-    this.undoStack.push(this._snapshot());
+  _pushUndo(includeReplication = false) {
+    this.undoStack.push(this._snapshot(includeReplication));
     if (this.undoStack.length > 20) this.undoStack.shift();
   }
 
   loadPreset(presetId, options = {}) {
-    if (!PRESET_CATALOG[presetId]) {
+    if (typeof presetId !== "string" || !Object.hasOwn(PRESET_CATALOG, presetId)) {
       return {
         ok: false,
         field: "presetId",
@@ -242,7 +250,7 @@ export class BenchStore {
       };
     }
     if (!options.resetVersion) {
-      this._pushUndo();
+      this._pushUndo(true);
       this.benchVersion += 1;
     }
     const inst = buildPresetInstance(presetId);
@@ -279,14 +287,37 @@ export class BenchStore {
     return diagnoseRunSheet(this.plan, this.runs);
   }
 
+  restoreWorkspace(workspace) {
+    // The decoder validates the original coded plan, all rows, and any local
+    // seal before this atomic replacement. A fresh bench revision invalidates
+    // peer consent; opening a backup neither registers nor calls a peer.
+    this._pushUndo(true);
+    const {
+      presetId, label, linkedProtocolId, domainTag, responseLabel, plan, runs,
+      privateFactorMap, privateHypothesis, repairAvailability, lockedEnvelope, replicationSheet,
+    } = workspace;
+    Object.assign(this, {
+      presetId, label, linkedProtocolId, domainTag, responseLabel, plan, runs,
+      privateFactorMap, privateHypothesis, repairAvailability, lockedEnvelope,
+    });
+    this.lastSealReceipt = null;
+    this.lastRepairProposal = null;
+    this.replicationRequest += 1;
+    this.viewMode = "run_sheet";
+    this.benchVersion += 1;
+    this.replicationSheet = replicationSheet ? { ...replicationSheet, protocolKey: this.currentProtocolKey() } : null;
+    this.recomputeReplicationComparison();
+  }
+
   analyze(options = {}) {
     const use3FI = options.include3FI ?? false;
-    const use2FI = options.include2FI ?? (this.plan.factors <= 3);
+    const use2FI = options.include2FI ?? (this.plan.factors <= 3 ? undefined : false);
     const useBlock = options.includeBlock ?? "auto";
     const plannedBlocks = Array.from(new Set(this.plan.runs.map((r) => Number(r.plannedBlock ?? 1)))).sort((a, b) => a - b);
     return analyzeExperiment(this.runs, this.plan.factorCodes, {
       includeBlock: useBlock,
       lockedBlocks: plannedBlocks,
+      strictLockedBlocks: true,
       include2FI: use2FI,
       include3FI: use3FI,
     });
@@ -360,6 +391,12 @@ export class BenchStore {
       run.actualLevels[code] = val;
     }
 
+    const original = this.runs[idx];
+    if (run.y === original.y && run.block === original.block && run.status === original.status && run.note === original.note
+      && this.plan.factorCodes.every((code) => run.actualLevels[code] === original.actualLevels[code])) {
+      return { ok: true, updatedRun: original, benchVersion: this.benchVersion, diagnosis: this.diagnose(),
+        recommendedRepairId: this.lastRepairProposal?.recommendedId ?? null };
+    }
     this._pushUndo();
     this.runs[idx] = run;
     this.benchVersion += 1;
@@ -490,16 +527,11 @@ export class BenchStore {
     this.viewMode = prev.viewMode;
     this.repairAvailability = prev.repairAvailability;
     this.benchVersion += 1;
+    this.replicationRequest += 1;
+    if (Object.hasOwn(prev, "replicationSheet")) this.replicationSheet = prev.replicationSheet;
     // Recompute ALL derived diagnostics & repair proposals strictly from the restored runs matrix
     this.lastRepairProposal = this.computeRepairProposal();
-    if (this.replicationSheet) {
-      if (this.replicationSheet.protocolKey !== this.currentProtocolKey()) {
-        this.replicationSheet = null;
-        this.replicationComparison = null;
-      } else {
-        this.recomputeReplicationComparison();
-      }
-    }
+    this.recomputeReplicationComparison();
     return {
       ok: true,
       benchVersion: this.benchVersion,

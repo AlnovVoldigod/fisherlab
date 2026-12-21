@@ -416,21 +416,43 @@ export function fitOLS(X, y) {
       quality,
     };
   }
-  const Xt = transpose(X);
-  const Xty = matVec(Xt, y);
-  const beta = matVec(inv, Xty);
-  const fitted = matVec(X, beta);
-  const residuals = y.map((yi, i) => yi - fitted[i]);
-  const sse = residuals.reduce((acc, r) => acc + r * r, 0);
-  const yMean = y.reduce((a, b) => a + b, 0) / n;
-  const sst = y.reduce((acc, yi) => acc + (yi - yMean) ** 2, 0);
+  // Fit in dimensionless units. Squaring a tiny or huge measurement first can
+  // underflow/overflow and corrupt R², F and t statistics. Subtracting a reference
+  // in models with an intercept also protects variation around a large offset.
+  const hasIntercept = X.every((row) => row[0] === 1);
+  const reference = hasIntercept ? y[0] : 0;
+  const centered = y.map((value) => value - reference);
+  const finiteDifferences = centered.every(Number.isFinite);
+  const responseScale = (finiteDifferences ? centered : y)
+    .reduce((scale, value) => Math.max(scale, Math.abs(value)), 0) || 1;
+  const scaledY = finiteDifferences ? centered.map((value) => value / responseScale)
+    : y.map((value) => value / responseScale - reference / responseScale);
+  const betaScaled = matVec(inv, matVec(transpose(X), scaledY));
+  const fittedScaled = matVec(X, betaScaled);
+  const scaledResiduals = scaledY.map((value, i) => value - fittedScaled[i]);
+  const scaledSse = scaledResiduals.reduce((acc, r) => acc + r * r, 0);
+  const scaledMean = scaledY.reduce((sum, value) => sum + value, 0) / n;
+  const scaledSst = scaledY.reduce((acc, value) => acc + (value - scaledMean) ** 2, 0);
+  const hasResponseVariation = !y.every((value) => value === y[0]);
+  const inResponseUnits = (value, offset = 0) => {
+    const restored = value * responseScale + offset;
+    return Number.isFinite(restored) ? restored : (value + offset / responseScale) * responseScale;
+  };
+  const beta = betaScaled.map((value, j) => inResponseUnits(value, hasIntercept && j === 0 ? reference : 0));
+  const fitted = fittedScaled.map((value) => inResponseUnits(value, reference));
+  const residuals = scaledResiduals.map((value) => value * responseScale);
+  const sse = (scaledSse * responseScale) * responseScale;
+  const sst = (scaledSst * responseScale) * responseScale;
   const dfResid = n - p;
-  const mse = dfResid > 0 ? sse / dfResid : null;
-  const sigma = mse !== null ? Math.sqrt(mse) : null;
+  const scaledMse = dfResid > 0 ? scaledSse / dfResid : null;
+  const scaledSigma = scaledMse !== null ? Math.sqrt(scaledMse) : null;
+  const mse = scaledMse !== null ? (scaledMse * responseScale) * responseScale : null;
+  const sigma = scaledSigma !== null ? scaledSigma * responseScale : null;
   // For a numerically exact fit, roundoff is not evidence of experimental noise.
-  const responseScale = y.reduce((scale, yi, i) => Math.max(scale, Math.abs(yi), Math.abs(fitted[i])), 0);
   const numericalTolerance = 64 * Number.EPSILON;
-  const hasResidualVariance = dfResid > 0 && Number.isFinite(sigma) && sigma > responseScale * numericalTolerance;
+  const signalScaled = scaledY.reduce((scale, value, i) => Math.max(scale, Math.abs(value), Math.abs(fittedScaled[i])), 0);
+  const hasResidualVariance = dfResid > 0 && Number.isFinite(scaledSigma)
+    && scaledSigma > signalScaled * numericalTolerance;
 
   // Hat diagonal h_ii = x_i^T (X^T X)^{-1} x_i
   const hatDiag = new Array(n);
@@ -447,25 +469,27 @@ export function fitOLS(X, y) {
     hatDiag[i] = Math.max(0, Math.min(1, h));
   }
 
-  const seBeta = hasResidualVariance
-    ? inv.map((row, j) => Math.sqrt(Math.max(0, mse * row[j])))
+  const scaledSeBeta = hasResidualVariance
+    ? inv.map((row, j) => Math.sqrt(Math.max(0, scaledMse * row[j])))
     : new Array(p).fill(null);
 
-  const tStats = seBeta.map((se, j) => (se && se > 0 ? beta[j] / se : null));
+  const seBeta = scaledSeBeta.map((se) => se === null ? null : se * responseScale);
+  const tStats = scaledSeBeta.map((se, j) => (se && se > 0
+    ? (betaScaled[j] + (hasIntercept && j === 0 ? reference / responseScale : 0)) / se : null));
   const pValues = tStats.map((t) => (t !== null && dfResid > 0 ? tTestTwoSidedPValue(t, dfResid) : null));
 
   // Internally & externally studentized residuals and Cook's Distance
-  const diagnostics = residuals.map((e, i) => {
+  const diagnostics = scaledResiduals.map((e, i) => {
     const h = hatDiag[i];
     const oneMinusH = Math.max(1e-12, 1 - h);
     let internalStud = null;
     let externalStud = null;
     let cooksD = null;
     if (hasResidualVariance && h < 1 - 1e-9) {
-      internalStud = e / (sigma * Math.sqrt(oneMinusH));
+      internalStud = e / (scaledSigma * Math.sqrt(oneMinusH));
       cooksD = ((internalStud * internalStud) / p) * (h / oneMinusH);
       if (dfResid > 1) {
-        const retainedSse = sse * oneMinusH;
+        const retainedSse = scaledSse * oneMinusH;
         const errorSquared = e * e;
         const denom = retainedSse - errorSquared;
         const denomTolerance = numericalTolerance * Math.max(retainedSse, errorSquared);
@@ -480,7 +504,7 @@ export function fitOLS(X, y) {
       index: i,
       y: y[i],
       fitted: fitted[i],
-      residual: e,
+      residual: residuals[i],
       leverage: h,
       internalStud,
       externalStud,
@@ -488,9 +512,10 @@ export function fitOLS(X, y) {
     };
   });
 
-  const rSquared = sst > EPS ? Math.max(0, 1 - sse / sst) : 1;
-  const adjRSquared = dfResid > 0 && n > 1 && sst > EPS
-    ? 1 - (sse / dfResid) / (sst / (n - 1))
+  const rSquared = hasResponseVariation && scaledSst > 0
+    ? (hasIntercept ? Math.max(0, 1 - scaledSse / scaledSst) : 1 - scaledSse / scaledSst) : null;
+  const adjRSquared = dfResid > 0 && n > 1 && rSquared !== null
+    ? 1 - (scaledSse / dfResid) / (scaledSst / (n - 1))
     : null;
 
   return {
@@ -507,7 +532,11 @@ export function fitOLS(X, y) {
     sse,
     sst,
     mse,
+    scaledSse,
+    scaledMse,
+    responseScale,
     sigma,
+    hasResponseVariation,
     hasResidualVariance,
     rSquared,
     adjRSquared,

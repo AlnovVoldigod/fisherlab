@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BenchStore } from "../js/bench-store.js";
-import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue } from "../js/workspace-view.js";
+import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue, readableNumber, nextDecision } from "../js/workspace-view.js";
+import { readWorkspaceBackup, serializeWorkspace } from "../js/workspace-backup.js";
 import { registerActions as registerBridge } from "../bridge/bridge-actions.js";
 
 test("Audit consent is tied to the exact target and bench revision shown", () => {
@@ -194,12 +195,160 @@ test("Numerically exact Polymer fit retains effects without false p-values or ou
   assert.equal(result.ok, true);
   assert.equal(result.inferenceStatus, "numerically-exact-fit");
   assert.equal(result.residual.df, 2);
-  assert.equal(result.rmse, 0);
+  assert.ok(result.rmse >= 0 && result.rmse < 1e-12, "only floating-point residuals are expected");
+  assert.ok(result.rSquared > 1 - 1e-12 && result.rSquaredStatus === "available");
   assert.ok(result.anova.some((row) => Math.abs(row.effect) > 0));
   assert.ok(result.anova.every((row) => row.fStat === null && row.pValue === null));
   assert.deepEqual(result.flaggedOutliers, []);
   assert.ok(result.runDiagnostics.every((row) => !row.flagged && row.externalStud === null
     && row.bonferroniP === null && row.cooksD === null));
+});
+
+test("Bench fits main effects when interactions are aliased to a locked block", () => {
+  const store = new BenchStore();
+  assert.ok(store.createCustomDesign({ factors: 2, fractionPower: 0, blocks: 2, seed: "judge-2x2-block" }).ok);
+  [9.5, 11.5, 6, 16].forEach((y, i) => assert.ok(store.markRunEvent({ runId: store.runs[i].runId, y }).ok));
+  const fit = store.analyze();
+  assert.ok(fit.ok, fit.reason);
+  assert.equal(fit.modelScope, "locked");
+  assert.equal(fit.fallbackReason, "interactions-not-jointly-estimable");
+  assert.deepEqual(fit.modelTerms, ["Intercept", "Block(2 vs 1)", "A", "B"]);
+  assert.deepEqual(fit.anova.filter((row) => row.kind === "main").map((row) => row.effect), [4, 6]);
+  assert.equal(fit.residual.df, 0);
+  assert.ok(fit.anova.every((row) => row.pValue === null));
+  const explicit = store.analyze({ include2FI: true });
+  assert.equal(explicit.ok, false);
+  assert.ok(explicit.unestimableTerms.includes("A:B"));
+  store.loadPreset("coffee_blocked");
+  store.markRunEvent({ runId: "R03", status: "spoiled" });
+  const espresso = store.analyze();
+  assert.ok(espresso.ok, espresso.reason);
+  assert.deepEqual([espresso.rank, espresso.requiredRank, espresso.completedCount], [5, 5, 7]);
+});
+
+test("Unplanned block measurements cannot enter the locked ANOVA or its diagnostics", () => {
+  const store = new BenchStore();
+  store.loadPreset("polymer_res4");
+  store.markRunEvent({ runId: "R01", block: 3, y: 25 });
+  const oneExcluded = store.analyze();
+  assert.ok(oneExcluded.ok, oneExcluded.reason);
+  assert.equal(oneExcluded.completedCount, 7);
+  assert.equal(oneExcluded.observedCompletedCount, 8);
+  assert.deepEqual(oneExcluded.outOfModelRunIds, ["R01"]);
+  assert.ok(oneExcluded.runDiagnostics.every((row) => row.runId !== "R01"));
+  store.markRunEvent({ runId: "R02", block: 3, y: 35 });
+  store.markRunEvent({ runId: "R03", block: 3, y: 35 });
+  const result = store.analyze();
+  assert.equal(result.ok, false);
+  assert.deepEqual([result.rank, result.requiredRank, result.completedCount, result.observedCompletedCount], [4, 6, 5, 8]);
+  assert.deepEqual(result.modelBlocks, [1, 2]);
+  assert.deepEqual(result.outOfModelRunIds, ["R01", "R02", "R03"]);
+  assert.equal(store.proposeRepairs().comparisonBasis.kind, "expanded");
+  assert.equal(store.proposeRepairs().comparisonBasis.current.requiredRank, 7);
+});
+
+test("Private portable workspace restores the active protocol and both sets of measurements; importing replaces only on apply", async () => {
+  const store = new BenchStore();
+  store.loadPreset("polymer_res4");
+  await store.prepareReplicationSheet("backup-lab-b");
+  const labRow = store.replicationSheet.runs[0].runId;
+  store.updateReplicationOutcome(labRow, 0.000001);
+  store.updatePrivateFactor("A", "Private Binder Lot", "Local-only note");
+  store.simulatePlannedBlockLoss(2);
+  const plan = store.proposeRepairs().strategies.find((candidate) => candidate.id === "d_optimal_rescue");
+  assert.ok(store.applyRepair({ strategyId: plan.id }).ok);
+  const appended = store.runs.at(-1).runId;
+  store.markRunEvent({ runId: appended, block: 3, y: 0.0000012, offTargetFactor: "A", offTargetValue: 0.7 });
+  store.setRepairBlockAvailability([1, 2]);
+  const source = serializeWorkspace(store);
+  const checked = await readWorkspaceBackup(source);
+  assert.ok(checked.ok, checked.reason);
+  const target = new BenchStore();
+  assert.equal(target.linkedProtocolId, "FL-COFFEE-2026");
+  const priorVersion = target.benchVersion;
+  target.restoreWorkspace(checked.workspace);
+  assert.equal(target.benchVersion, priorVersion + 1);
+  assert.equal(serializeWorkspace(target), source);
+  assert.equal(target.buildAnonymousAuditSummary().protocolId, "FL-POLYMER-2026");
+  assert.equal(target.runs.find((row) => row.runId === appended).status, "completed");
+  assert.equal(target.runs.find((row) => row.runId === appended).actualLevels.A, 0.7);
+  assert.ok(!JSON.stringify(target.buildAnonymousAuditSummary()).includes("Private Binder Lot"));
+  assert.ok(target.undoLastChange().ok);
+  assert.equal(target.linkedProtocolId, "FL-COFFEE-2026");
+  assert.equal(target.replicationSheet, null);
+
+  const malformed = JSON.parse(source);
+  malformed.runs.pop();
+  malformed.runs[0].y = "not a number";
+  assert.equal((await readWorkspaceBackup(JSON.stringify(malformed))).ok, false);
+  assert.equal((await readWorkspaceBackup("{")).ok, false);
+  assert.equal((await readWorkspaceBackup("")).ok, false);
+  assert.equal((await readWorkspaceBackup("x".repeat(2 * 1024 * 1024 + 1))).ok, false);
+  assert.equal(target.linkedProtocolId, "FL-COFFEE-2026");
+});
+
+test("Custom backup restores local seal identity without issuing an audit or a new receipt", async () => {
+  const store = new BenchStore();
+  store.createCustomDesign({ factors: 3, fractionPower: 0, blocks: 2, seed: "backup-custom", title: "Coded Test Plan" });
+  store.markRunEvent({ runId: "R01", y: 5 });
+  const seal = await store.sealPreregistration({ protocolId: "FL-BACKUP-TEST", expectedVersion: store.benchVersion });
+  assert.ok(seal.ok, seal.reason);
+  const saved = serializeWorkspace(store);
+  const checked = await readWorkspaceBackup(saved);
+  assert.ok(checked.ok, checked.reason);
+  const target = new BenchStore();
+  target.restoreWorkspace(checked.workspace);
+  assert.equal(serializeWorkspace(target), saved);
+  assert.equal(target.lockedEnvelope.commitmentSha256, seal.commitmentSha256);
+  assert.equal(target.lastSealReceipt, null);
+  assert.equal(target.buildAnonymousAuditSummary().protocolId, "FL-BACKUP-TEST");
+  assert.ok(store.createCustomDesign({ factors: 3, fractionPower: 0, seed: "backup-custom", title: "Next Coded Plan" }).ok);
+  assert.equal(store.lastSealReceipt, null);
+  assert.equal(store.buildAnonymousAuditSummary().protocolId, "UNREGISTERED");
+});
+
+test("Design keys distinguish custom plans reusing an identical seed and title", async () => {
+  const store = new BenchStore();
+  const cfg = { seed: "repeatable-seed", title: "Same title", fractionPower: 0 };
+  store.createCustomDesign({ ...cfg, factors: 2 });
+  const first = store.currentProtocolKey();
+  const small = await store.exportReplicationSheet();
+  store.createCustomDesign({ ...cfg, factors: 3 });
+  const second = store.currentProtocolKey();
+  const large = await store.exportReplicationSheet();
+  assert.notEqual(first, second);
+  assert.equal(small.runs.length, 4);
+  assert.equal(large.runs.length, 8);
+});
+
+test("Decision brief compares explicit run and precision constraints without revealing private responses", () => {
+  const store = new BenchStore();
+  store.loadPreset("polymer_res4");
+  store.markRunEvent({ runId: "R01", y: 12.3456789 });
+  store.simulatePlannedBlockLoss(2);
+  const prop = store.proposeRepairs();
+  const make = (budget, target) => nextDecision(prop, "FL-POLYMER-2026", budget, target, "Not run; consent declined.");
+  const budget = make(3, 0);
+  assert.equal(budget.strategyId, "d_optimal_rescue");
+  assert.match(budget.text, /\+3 planned.*90\.71%.*1\.286/);
+  assert.match(budget.text, /Locked design: 3\/6/);
+  assert.match(budget.text, /No main effect is separately identifiable.*Entangled: A, B, C, D/);
+  assert.match(budget.text, /Registry: Not run; consent declined/);
+  assert.ok(!budget.text.includes("12.3456789") && !budget.text.includes("Nozzle Temp"));
+  assert.equal(make(3, 95).strategyId, null);
+  const precision = make(4, 95);
+  assert.equal(precision.strategyId, "exact_rerun");
+  assert.match(precision.text, /\+4 planned.*100%/);
+  assert.equal(make(null, 95).ok, false);
+  assert.match(readableNumber(1.264911e-6), /^1\.2649e-6$/);
+});
+
+test("Targeted foldover reports a worse alias pair under the same comparison model", () => {
+  const store = new BenchStore();
+  store.markRunEvent({ runId: "R01", status: "dropped" });
+  const trial = store.proposeRepairs().strategies.find((strategy) => strategy.id === "targeted_foldover");
+  assert.match(trial.name, /flip A/);
+  assert.deepEqual(trial.targetAliasWorsened, { term: "B:C", before: 0.3333, after: 0.5556 });
 });
 
 test("Constant Lab B outcomes are inconclusive rather than a 3/3 agreement", async () => {

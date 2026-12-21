@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BenchStore } from "../sites/fisherlab-bench/js/bench-store.js";
+import { nextDecision } from "../sites/fisherlab-bench/js/workspace-view.js";
 import { RegistryStore } from "../sites/protocol-registry/js/registry-store.js";
 
 const out = fileURLToPath(new URL("../pilot/", import.meta.url));
@@ -53,6 +54,10 @@ assert.deepEqual(variants.map((s) => s.runsToAdd), [3, 4, 4]);
 assert.deepEqual(variants.map((s) => s.restoresFullRank), [true, true, false]);
 assert.equal(variants[0].dEfficiencyAfter, 90.71);
 assert.equal(variants[1].dEfficiencyAfter, 100);
+const choose = (budget, target) => nextDecision(prop, "FL-POLYMER-2026", budget, target, "Not run.");
+assert.equal(choose(3, 0).strategyId, "d_optimal_rescue");
+assert.equal(choose(3, 95).strategyId, null);
+assert.equal(choose(4, 95).strategyId, "exact_rerun");
 const registry = new RegistryStore({ useStorage: false });
 const verdict = await registry.auditExecution({ protocolId: "FL-POLYMER-2026", droppedRunIds: loss.spoiledRunIds });
 assert.equal(verdict.verdict, "MISSING_RUNS_DETECTED");
@@ -71,9 +76,11 @@ assert.equal(control.diagnose().severity, "intact");
 const intactAudit = await registry.auditExecution({ protocolId: "FL-LLM-EVAL-2026" });
 assert.equal(intactAudit.verdict, "VERIFIED_COMPLETE");
 put("participant/intact_control.csv", workSheet(control));
-put("scorecard_template.csv", csv([["participant_code","order","tool","elapsed_seconds","timed_out",
+put("scorecard_template.csv", csv([["participant_code","consent_anonymous_use","sequence","attempt_number","first_exposure","tool","elapsed_seconds","timed_out",
   "missing_ids_reported","false_alarm_count_intact","locked_rank_answer","chosen_option","justification",
-  "correct_missing_ids_out_of_4","correct_estimability","correct_budget_choice","candidate_rank_outcomes","experience","notes"]]));
+  "correct_missing_ids_out_of_4","correct_estimability","correct_budget_choice","candidate_rank_outcomes",
+  "chosen_added_runs","technically_valid_with_budget","unnecessary_planned_runs_vs_feasible_minimum",
+  "stretch_choice_4_runs_and_95_percent","stretch_correct","doe_experience","spreadsheet_experience","extra_tools_or_help","nonidentifying_notes"]]));
 put("FACILITATOR_KEY.md", [
   "# Facilitator key (synthetic fixtures, not pilot results)",
   "",
@@ -84,6 +91,8 @@ put("FACILITATOR_KEY.md", [
   "- Option A (Composite-Score Rescue): +3 planned, rank 6/6, " + variants[0].dEfficiencyAfter + "% projected D-eff, max VIF " + variants[0].maxVifAfter + ". This is the correct choice among the listed options at a three-run budget.",
   "- Option B (Exact Re-run): +4 planned, rank 6/6, " + variants[1].dEfficiencyAfter + "% projected D-eff, max VIF " + variants[1].maxVifAfter + ". Choose this only if a fourth run is affordable and higher projected efficiency matters.",
   "- Option C (Targeted Foldover): +4 planned, still rank-deficient. None of the candidate responses are measured.",
+  "- Optional untimed precision question: at a four-run ceiling and a 95% D-efficiency target, choose B; with only three allowed runs, no listed option meets both criteria.",
+  "- Primary budget scoring: a valid choice uses three additional planned runs. Record the chosen cost for any chosen option; mark technical validity separately. Do not award a savings for a rank-deficient or out-of-budget choice.",
   "- The Registry fixture yields MISSING_RUNS_DETECTED with four missing, rank 3/6. The intact control remains VERIFIED_COMPLETE; there are zero true deviations in that control.",
   "",
   "The files were generated from FisherLab's synthetic presets. No human pilot or physical printing run has been performed by this script.",

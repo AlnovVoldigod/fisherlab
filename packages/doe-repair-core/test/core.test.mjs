@@ -18,6 +18,7 @@ import {
   auditExecutionAgainstProtocol,
   compareReplicationEffects,
 } from "../src/index.mjs";
+import { evaluateTextbookQ2 } from "../src/textbook.mjs";
 
 function assertClose(actual, expected, tol = 1e-2, label = "") {
   assert.ok(
@@ -45,40 +46,44 @@ test("doe-paper Query #1: 2^(7-3) Res IV exact 8-word defining relation (no hall
 });
 
 test("doe-paper Query #2: Unreplicated 2^3 exact main effects and interactions", () => {
-  const rows = [
-    [-1, -1, -1, 45],
-    [1, -1, -1, 71],
-    [-1, 1, -1, 48],
-    [1, 1, -1, 65],
-    [-1, -1, 1, 68],
-    [1, -1, 1, 60],
-    [-1, 1, 1, 80],
-    [1, 1, 1, 65],
-  ];
-  const runs = rows.map(([A, B, C, y], idx) => ({
-    runId: `R0${idx + 1}`,
-    stdOrder: idx + 1,
-    block: 1,
-    plannedBlock: 1,
-    plannedLevels: { A, B, C },
-    actualLevels: { A, B, C },
-    status: "completed",
-    y,
-  }));
-  const res = analyzeExperiment(runs, ["A", "B", "C"], { include2FI: true, include3FI: true });
-  assert.equal(res.ok, true);
-  assert.equal(res.residual.df, 0);
-  const eff = Object.fromEntries(res.anova.map((r) => [r.term, r.effect]));
-  assertClose(eff.A, 5.0, 1e-4, "A");
-  assertClose(eff.B, 3.5, 1e-4, "B");
-  assertClose(eff.C, 11.0, 1e-4, "C");
-  assertClose(eff["A:B"], -4.0, 1e-4, "AB");
-  assertClose(eff["A:C"], -16.5, 1e-4, "AC");
-  assertClose(eff["B:C"], 5.0, 1e-4, "BC");
-  assertClose(eff["A:B:C"], 0.5, 1e-4, "ABC");
-  assert.ok(res.lenth && res.lenth.pse > 0);
+  const { pass, detail, fit } = evaluateTextbookQ2();
+  assert.ok(pass, detail);
+  assert.deepEqual(fit.anova.map((row) => row.term), ["A", "B", "C", "A:B", "A:C", "B:C", "A:B:C"]);
+  assert.match(detail, /B:C=\+5,/);
 });
 
+test("Changing response units preserves R², adjusted R², inference, and nonzero RMSE", () => {
+  const plan = generateFactorialPlan({ factors: 2, blocks: 1, replicates: 2, seed: "units-invariance" });
+  const make = (factor, offset = 0, withEffect = false) => plan.runs.map((row) => ({
+    ...row, status: "completed",
+    y: offset + factor * ((row.replicate === 1 ? 1 : -1) + (withEffect ? 3 * row.actualLevels.A : 0)),
+  }));
+  const mainOnly = { lockedBlocks: [1], include2FI: false };
+  for (const scale of [1, 1e-6, 1e-170, 1e150]) {
+    const fit = analyzeExperiment(make(scale), plan.factorCodes, mainOnly);
+    assert.equal(fit.ok, true);
+    assert.equal(fit.inferenceStatus, "available");
+    assertClose(fit.rSquared, 0, 1e-12, "R²");
+    assertClose(fit.adjRSquared, -0.4, 1e-12, "adjusted R²");
+    assertClose(fit.rmse / scale, Math.sqrt(8 / 5), 1e-12, "response-unit RMSE");
+    assert.ok(fit.anova.every((row) => Math.abs(row.pValue - 1) < 1e-9));
+    assert.deepEqual(fit.flaggedOutliers, []);
+    const withEffect = analyzeExperiment(make(scale, 0, true), plan.factorCodes, mainOnly);
+    const term = withEffect.anova.find((row) => row.term === "A");
+    assertClose(withEffect.rSquared, 0.9, 1e-12, "nonzero R²");
+    assertClose(term.fStat, 45, 1e-10, "unit-free F");
+    assert.ok(term.pValue > 0 && term.pValue < 0.002);
+    assertClose(term.effectEstimate / scale, 6, 1e-10, "scaled effect");
+  }
+  const offset = analyzeExperiment(make(1, 1e15, true), plan.factorCodes, mainOnly);
+  assertClose(offset.rSquared, 0.9, 1e-12, "R² under additive offset");
+  const constant = analyzeExperiment(make(0, 1e-150), plan.factorCodes, mainOnly);
+  assert.equal(constant.rSquared, null);
+  assert.equal(constant.adjRSquared, null);
+  assert.equal(constant.rSquaredStatus, "constant-response");
+  assert.equal(constant.rmse, 0);
+  assert.ok(constant.anova.every((row) => row.pValue === null));
+});
 test("doe-paper Query #3: Blocked 2^2 ANOVA matches exact SS, F, and p-values", () => {
   const rows = [
     [1, -1, -1, 52],

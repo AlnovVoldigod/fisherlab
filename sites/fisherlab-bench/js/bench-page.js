@@ -2,7 +2,8 @@
 // Exports App.page so HTML controls and site-actions.js share one state instance.
 
 import { BenchStore } from "./bench-store.js";
-import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue } from "./workspace-view.js";
+import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue, readableNumber, nextDecision } from "./workspace-view.js";
+import { MAX_BACKUP_BYTES, readWorkspaceBackup, serializeWorkspace } from "./workspace-backup.js";
 import { PRESET_CATALOG } from "./bench-presets.js";
 import { ActionBridgeClient } from "../runtime/action-transport.js";
 
@@ -14,6 +15,12 @@ class BenchPage {
     this._pendingAuditApproval = null;
     this._auditSequence = 0;
     this._exportSequence = 0;
+    this._auditActivity = "Not run.";
+    this._backupRequest = 0;
+    this._onUnsavedExit = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
   }
 
   init() {
@@ -21,6 +28,7 @@ class BenchPage {
     if (requestedPreset && Object.hasOwn(PRESET_CATALOG, requestedPreset)) {
       this.store.loadPreset(requestedPreset, { resetVersion: true });
     }
+    this._savedWorkspace = serializeWorkspace(this.store);
     this.bindEvents();
     this.render();
   }
@@ -187,8 +195,162 @@ class BenchPage {
     this._exportSequence += 1;
   }
 
+  refreshBackupState() {
+    if (this._savedWorkspace === undefined) return;
+    const current = serializeWorkspace(this.store);
+    const dirty = current !== this._savedWorkspace;
+    if (dirty !== this._workspaceDirty) {
+      if (dirty) window.addEventListener("beforeunload", this._onUnsavedExit);
+      else window.removeEventListener("beforeunload", this._onUnsavedExit);
+      this._workspaceDirty = dirty;
+    }
+    const status = document.querySelector("#backup-state");
+    if (status) {
+      const text = dirty ? "Unsaved changes. Back up before leaving." : "No unsaved changes.";
+      if (status.textContent !== text) status.textContent = text;
+      status.classList.toggle("is-dirty", dirty);
+    }
+    const mark = document.querySelector("#btn-backup-mark");
+    if (mark) mark.hidden = !this._downloadDraft || this._downloadDraft !== current;
+  }
+
+  bindBackupControls() {
+    const notice = document.querySelector("#backup-notice");
+    const input = document.querySelector("#backup-file");
+    const choose = document.querySelector("#btn-backup-choose");
+    const panel = document.querySelector("#backup-confirm");
+    const preview = document.querySelector("#backup-preview");
+    const cancel = document.querySelector("#btn-backup-cancel");
+    const closePreview = () => {
+      this._importDraft = null;
+      panel.hidden = true;
+      preview.textContent = "";
+    };
+    choose.addEventListener("click", () => input.click());
+    document.querySelector("#btn-backup-download").addEventListener("click", () => {
+      const current = serializeWorkspace(this.store);
+      if (new TextEncoder().encode(current).length > MAX_BACKUP_BYTES) {
+        notice.textContent = "This workspace exceeds the 2 MB backup limit.";
+        return;
+      }
+      const uri = URL.createObjectURL(new Blob([current], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = uri;
+      link.download = "fisherlab-private-workspace.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(uri), 2000);
+      this._downloadDraft = current;
+      notice.textContent = "Backup download requested. Check that the file was saved before confirming.";
+      this.refreshBackupState();
+    });
+    document.querySelector("#btn-backup-mark").addEventListener("click", () => {
+      const current = serializeWorkspace(this.store);
+      if (this._downloadDraft !== current) return;
+      this._downloadDraft = null;
+      this._savedWorkspace = current;
+      notice.textContent = "This revision is marked as backed up.";
+      this.refreshBackupState();
+      document.querySelector("#btn-backup-download").focus();
+    });
+    input.addEventListener("change", async () => {
+      const file = input.files?.[0];
+      input.value = "";
+      const request = ++this._backupRequest;
+      closePreview();
+      if (!file) return;
+      if (file.size > MAX_BACKUP_BYTES) {
+        notice.textContent = "Choose a FisherLab JSON backup smaller than 2 MB. Nothing changed.";
+        return;
+      }
+      notice.textContent = "Checking backup locally…";
+      let checked;
+      try { checked = await readWorkspaceBackup(await file.text()); }
+      catch { checked = { ok: false, reason: "The browser could not read this file." }; }
+      if (request !== this._backupRequest) return;
+      if (!checked.ok) {
+        notice.textContent = checked.reason + " Nothing changed.";
+        return;
+      }
+      this._importDraft = checked.workspace;
+      const count = checked.workspace.runs.filter((row) => row.status === "completed").length;
+      preview.textContent = checked.workspace.label + " · " + checked.workspace.runs.length + " runs, " + count
+        + " completed" + (checked.workspace.replicationSheet ? ", includes Lab B" : "") + ". Keep your current data by downloading a backup first.";
+      notice.textContent = "Valid backup. Nothing has been replaced.";
+      panel.hidden = false;
+      cancel.focus();
+    });
+    cancel.addEventListener("click", () => {
+      closePreview();
+      notice.textContent = "Kept the open workspace.";
+      choose.focus();
+    });
+    document.querySelector("#btn-backup-restore").addEventListener("click", () => {
+      if (!this._importDraft) return;
+      const workspace = this._importDraft;
+      closePreview();
+      this._auditSequence += 1;
+      this._lastDesignKey = "";
+      this._pendingAuditApproval = null;
+      this._downloadDraft = null;
+      this.store.restoreWorkspace(workspace);
+      this._savedWorkspace = serializeWorkspace(this.store);
+      this.render();
+      notice.textContent = "Backup restored locally. No Registry audit was run.";
+      this.showWorkspaceFeedback("Workspace restored. Undo can bring back the previous workspace.");
+      this.moveWorkspaceFocus();
+    });
+  }
+
+  renderDecisionBrief(proposal = this.store.lastRepairProposal) {
+    const outcome = document.querySelector("#decision-result");
+    const button = document.querySelector("#btn-decision-copy");
+    const fallback = document.querySelector("#decision-copy-fallback");
+    if (!proposal || !outcome || !button || this.store.viewMode !== "repair_comparison") return;
+    const budget = numberFieldValue(document.querySelector("#decision-budget"));
+    const target = numberFieldValue(document.querySelector("#decision-target"));
+    const receipt = this._lastAuditRecord;
+    const audit = receipt && receipt.designKey === this.store.currentProtocolKey()
+      ? (receipt.benchVersion === this.store.benchVersion
+        ? (receipt.verdict + " for this version.") : "Previous verdict is stale; audit the current version.")
+      : this._auditActivity;
+    const brief = nextDecision(proposal, this.store.buildAnonymousAuditSummary().protocolId,
+      budget.ok ? budget.value : null, target.ok ? target.value : null, audit);
+    this._decisionBrief = brief.ok ? brief.text : "";
+    const measured = document.querySelector("#decision-measured");
+    if (measured) measured.textContent = brief.ok ? brief.measuredLine : "";
+    const summary = brief.ok ? brief.outcome + " Registry: " + audit : brief.text;
+    if (outcome.textContent !== summary) outcome.textContent = summary;
+    button.disabled = !brief.ok;
+    if (fallback && !fallback.hidden) fallback.textContent = this._decisionBrief;
+  }
+
   bindEvents() {
     if (typeof document === "undefined") return;
+    this.bindBackupControls();
+    for (const id of ["#decision-budget", "#decision-target"]) {
+      document.querySelector(id)?.addEventListener("input", () => {
+        document.querySelector("#decision-copy-notice").textContent = "";
+        this.renderDecisionBrief();
+      });
+    }
+    document.querySelector("#btn-decision-copy")?.addEventListener("click", async () => {
+      const copy = this._decisionBrief;
+      if (!copy) return;
+      const notice = document.querySelector("#decision-copy-notice");
+      const fallback = document.querySelector("#decision-copy-fallback");
+      try {
+        await navigator.clipboard.writeText(copy);
+        if (copy !== this._decisionBrief) return;
+        notice.textContent = "Copied coded brief. No response values or private labels included.";
+        fallback.hidden = true;
+      } catch {
+        if (copy !== this._decisionBrief) return;
+        notice.textContent = "Clipboard unavailable. Select and copy the brief below.";
+        fallback.textContent = copy;
+        fallback.hidden = false;
+        fallback.focus();
+      }
+    });
 
     document.querySelector("#btn-guide-polymer")?.addEventListener("click", () => {
       if (this.store.presetId !== "polymer_res4") this.store.loadPreset("polymer_res4");
@@ -252,7 +414,8 @@ class BenchPage {
         if (seq !== this._exportSequence || this.store.currentProtocolKey() !== key) return;
         const csv = blindedCsv(sheet);
         pre.textContent = csv;
-        status.textContent = sheet.protocolId + ": " + sheet.runs.length + " planned rows, no responses or private labels.";
+        status.textContent = sheet.protocolId + ": " + sheet.runs.length
+          + " original planned rows, re-randomized for replication. No current run status, repair rows, responses or private labels.";
         link.href = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
         link.download = sheet.protocolId + "-blinded-replication.csv";
         link.hidden = false;
@@ -286,6 +449,7 @@ class BenchPage {
     document.querySelector("#private-hypothesis-input")?.addEventListener("input", (e) => {
       this.store.updatePrivateFactor(null, null, e.target.value);
       this.renderPrivacyVault();
+      this.refreshBackupState();
     });
 
     // Custom Factorial Designer form
@@ -319,17 +483,17 @@ class BenchPage {
     document.querySelector("#btn-rep-blank")?.addEventListener("click", async () => {
       const seed = document.querySelector("#bench-rep-seed")?.value.trim() || "lab-b-2027";
       await this.store.prepareReplicationSheet(seed, "blank");
-      this.renderReplicationPanel();
+      this.render();
     });
     document.querySelector("#btn-rep-consistent")?.addEventListener("click", async () => {
       const seed = document.querySelector("#bench-rep-seed")?.value.trim() || "lab-b-consistent";
       await this.store.prepareReplicationSheet(seed, "consistent");
-      this.renderReplicationPanel();
+      this.render();
     });
     document.querySelector("#btn-rep-reversal")?.addEventListener("click", async () => {
       const seed = document.querySelector("#bench-rep-seed")?.value.trim() || "lab-b-reversal";
       await this.store.prepareReplicationSheet(seed, "reversal");
-      this.renderReplicationPanel();
+      this.render();
     });
     document.querySelector("#btn-rep-download")?.addEventListener("click", () => {
       const s = this.store.replicationSheet;
@@ -363,6 +527,8 @@ class BenchPage {
       if (!approval) {
         card.hidden = true;
         this._lastAuditRecord = null;
+        this._auditActivity = "Not run; no matching registered protocol was sent.";
+        this.renderDecisionBrief();
         if (out) {
           out.hidden = false;
           out.className = "bridge-result bridge-alert";
@@ -389,6 +555,8 @@ class BenchPage {
       this._pendingAuditApproval = null;
       this._auditSequence += 1;
       this._lastAuditRecord = null;
+      this._auditActivity = "Not run; consent declined.";
+      this.renderDecisionBrief();
       this.showConsentHint();
       document.querySelector("#btn-live-bridge-audit")?.focus();
       if (out) {
@@ -414,6 +582,9 @@ class BenchPage {
         return;
       }
       this.showConsentHint();
+      this._lastAuditRecord = null;
+      this._auditActivity = "Awaiting an audit result.";
+      this.renderDecisionBrief();
       out.hidden = false;
       out.className = "bridge-result";
       out.textContent = "Checking the coded run summary against the Registry.";
@@ -429,6 +600,8 @@ class BenchPage {
         if (seq !== this._auditSequence) return;
         if (!isCurrentAuditApproval(approval, this.store, document.querySelector("#registry-partner-link")?.href)) {
           out.textContent = "The bench changed before sending. Request a fresh audit; no run summary was sent.";
+          this._auditActivity = "Not run; the bench changed before dispatch.";
+          this.renderDecisionBrief();
           return;
         }
         const res = await client.request("execute", {
@@ -448,6 +621,7 @@ class BenchPage {
             benchVersion: auditBenchVersion,
             designKey: auditDesignKey,
             protocolId,
+            verdict: res.verdict || "Audit refused",
             okVerdict: false,
             text,
           };
@@ -472,6 +646,7 @@ class BenchPage {
           benchVersion: auditBenchVersion,
           designKey: auditDesignKey,
           protocolId,
+          verdict: res.verdict,
           okVerdict,
           text,
         };
@@ -479,6 +654,8 @@ class BenchPage {
       } catch {
         if (seq !== this._auditSequence) return;
         this._lastAuditRecord = null;
+        this._auditActivity = "No audit result received.";
+        this.renderDecisionBrief();
         out.className = "bridge-result bridge-alert";
         out.textContent = "The Registry did not return an audit. Nothing was changed. Retry when the Registry is available.";
       } finally {
@@ -500,7 +677,7 @@ class BenchPage {
     }
   }
 
-  render() {
+  render({ keepRunInputs = false, keepReplicationInputs = false } = {}) {
     if (typeof document === "undefined") return;
     // Derive EVERY diagnostic on screen from ONE fresh pass over this.store.runs
     const diag = this.store.diagnose();
@@ -521,6 +698,7 @@ class BenchPage {
       this._auditSequence += 1;
       this.clearRunExport();
       this._lastAuditRecord = null;
+      this._auditActivity = "Not run.";
       const card = document.querySelector("#bridge-consent-card");
       const out = document.querySelector("#bridge-audit-result");
       const staleBar = document.querySelector("#bridge-stale-bar");
@@ -551,16 +729,18 @@ class BenchPage {
     }
     this.renderKpiStrip(diag);
     this.renderDecisionBanner(diag);
-    this.renderWorkspaceMode(diag);
+    this.renderWorkspaceMode(diag, keepRunInputs);
     this.renderAliasHeatmap(diag.current);
     this.renderAnalysisPanel(analysis);
-    this.renderReplicationPanel();
+    this.renderReplicationPanel(keepReplicationInputs);
     this.renderPrivacyVault();
     this.renderAuditResult();
     this.renderSealCard(designChanged);
+    this.refreshBackupState();
   }
 
   renderAuditResult() {
+    this.renderDecisionBrief();
     const out = document.querySelector("#bridge-audit-result");
     const staleBar = document.querySelector("#bridge-stale-bar");
     const rec = this._lastAuditRecord;
@@ -725,7 +905,7 @@ class BenchPage {
     banner.append(technical);
   }
 
-  renderWorkspaceMode(diag) {
+  renderWorkspaceMode(diag, keepRunInputs = false) {
     const sheetPanel = document.querySelector("#view-run-sheet");
     const comparePanel = document.querySelector("#view-repair-compare");
     if (!sheetPanel || !comparePanel) return;
@@ -736,7 +916,7 @@ class BenchPage {
 
     if (isCompare) {
       this.renderRepairComparison(this.store.lastRepairProposal ?? this.store.proposeRepairs());
-    } else {
+    } else if (!keepRunInputs) {
       this.renderRunSheet(diag);
     }
   }
@@ -767,7 +947,8 @@ class BenchPage {
       else if (r.origin === "repair") tr.className = "row-repair";
       else if (Number(r.block) !== Number(r.plannedBlock)) tr.className = "row-warn";
 
-      const tdId = document.createElement("td");
+      const tdId = document.createElement("th");
+      tdId.scope = "row";
       tdId.className = "mono";
       tdId.textContent = r.runId + (r.origin === "repair" ? " ★" : "");
 
@@ -779,6 +960,7 @@ class BenchPage {
       const blkSel = document.createElement("select");
       blkSel.className = "cell-select";
       blkSel.setAttribute("aria-label", `Block for ${r.runId}`);
+      blkSel.dataset.runBlock = r.runId;
       for (let b = 1; b <= 6; b += 1) {
         const opt = document.createElement("option");
         opt.value = String(b);
@@ -789,6 +971,7 @@ class BenchPage {
       blkSel.addEventListener("change", () => {
         this.store.markRunEvent({ runId: r.runId, block: Number(blkSel.value) });
         this.render();
+        tbody.querySelector('[data-run-block="' + r.runId + '"]')?.focus({ preventScroll: true });
       });
       tdBlk.append(blkSel);
 
@@ -808,43 +991,69 @@ class BenchPage {
       yInput.step = "any";
       yInput.className = "cell-input";
       yInput.setAttribute("aria-label", `Measurement y for ${r.runId}`);
+      yInput.dataset.runMeasurement = r.runId;
       yInput.value = r.y === null || r.y === undefined ? "" : String(r.y);
       const preserveInvalid = () => {
         const input = numberFieldValue(yInput);
         if (!input.ok) {
-          yInput.value = Number.isFinite(r.y) ? String(r.y) : "";
+          const current = this.store.runs.find((row) => row.runId === r.runId);
+          yInput.value = Number.isFinite(current?.y) ? String(current.y) : "";
           this.showWorkspaceFeedback("Enter a valid number for " + r.runId + ". The previous measurement was kept.");
         }
         return input;
       };
       yInput.addEventListener("blur", () => { if (yInput.validity.badInput) preserveInvalid(); });
-      yInput.addEventListener("change", () => {
+      const saveMeasurement = () => {
         const parsed = preserveInvalid();
         if (!parsed.ok) return;
-        this.store.markRunEvent({ runId: r.runId, y: parsed.value });
-        this.render();
+        const current = this.store.runs.find((row) => row.runId === r.runId);
+        if (current?.y === parsed.value) return;
+        const result = this.store.markRunEvent({ runId: r.runId, y: parsed.value });
+        if (!result.ok) return;
+        updateBadge(result.updatedRun);
+        this.render({ keepRunInputs: true, keepReplicationInputs: true });
+      };
+      yInput.addEventListener("change", saveMeasurement);
+      yInput.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== "Tab") return;
+        const current = this.store.runs.find((row) => row.runId === r.runId);
+        const parsed = numberFieldValue(yInput);
+        if (event.key === "Tab" && (!parsed.ok || parsed.value === current?.y)) return;
+        const inputs = [...tbody.querySelectorAll("[data-run-measurement]")];
+        const next = inputs[inputs.indexOf(yInput) + (event.shiftKey ? -1 : 1)];
+        if (!next && event.key === "Tab") return;
+        event.preventDefault();
+        saveMeasurement();
+        if (parsed.ok) next?.focus();
       });
       tdY.append(yInput);
 
       const tdSt = document.createElement("td");
       const badge = document.createElement("span");
-      const isUnmeasuredRescue = r.origin === "repair" && (r.y === null || r.y === undefined);
-      badge.className = `status-pill ${isUnmeasuredRescue ? "st-planned-rescue" : `st-${r.status}`}`;
-      badge.textContent = isUnmeasuredRescue ? "planned (unmeasured)" : r.status;
+      const updateBadge = (row) => {
+        const isUnmeasuredRescue = row.origin === "repair" && row.status === "planned";
+        badge.className = `status-pill ${isUnmeasuredRescue ? "st-planned-rescue" : `st-${row.status}`}`;
+        badge.textContent = isUnmeasuredRescue ? "planned (unmeasured)" : row.status;
+      };
+      updateBadge(r);
       tdSt.append(badge);
 
       const tdAct = document.createElement("td");
       const actBtn = document.createElement("button");
       actBtn.type = "button";
       actBtn.className = "mini-btn";
+      actBtn.dataset.runStatus = r.runId;
       const isBad = r.status === "spoiled" || r.status === "dropped";
       actBtn.textContent = isBad ? "Restore" : "Spoil Run";
+      actBtn.setAttribute("aria-label", (isBad ? "Restore " : "Spoil Run ") + r.runId);
       actBtn.addEventListener("click", () => {
+        const current = this.store.runs.find((row) => row.runId === r.runId);
         this.store.markRunEvent({
           runId: r.runId,
-          status: isBad ? (r.y !== null ? "completed" : "planned") : "spoiled",
+          status: isBad ? (current?.y !== null ? "completed" : "planned") : "spoiled",
         });
         this.render();
+        tbody.querySelector('[data-run-status="' + r.runId + '"]')?.focus({ preventScroll: true });
       });
       tdAct.append(actBtn);
 
@@ -854,6 +1063,7 @@ class BenchPage {
   }
 
   renderRepairComparison(proposal) {
+    this.renderDecisionBrief(proposal);
     const orderedStrategies = proposal.strategies.slice().sort((a, b) =>
       Number(b.restoresFullRank) - Number(a.restoresFullRank)
       || a.runsToAdd - b.runsToAdd || b.dEfficiencyAfter - a.dEfficiencyAfter);
@@ -861,7 +1071,7 @@ class BenchPage {
     if (scope) {
       const blocks = proposal.searchScope.repairBlocks;
       scope.textContent = blocks.length
-        ? ((proposal.searchScope.availabilityAssumed && blocks.length > 1) ? "Assumes these blocks can be revisited: " : "Scheduled in block" + (blocks.length > 1 ? "s " : " "))
+        ? (proposal.searchScope.availabilityAssumed ? "Assumes access to block" + (blocks.length > 1 ? "s " : " ") : "Scheduled in block" + (blocks.length > 1 ? "s " : " "))
           + blocks.join(", ") + "."
         : "No repair blocks are marked available.";
     }
@@ -949,6 +1159,13 @@ class BenchPage {
           this.moveWorkspaceFocus();
         });
         card.append(label, heading, metric, note, apply);
+        if (strategy.targetAliasWorsened) {
+          const alias = document.createElement("p");
+          alias.className = "hint foldover-note";
+          alias.textContent = "Trade-off: projected " + strategy.targetFactor + " ↔ " + strategy.targetAliasWorsened.term
+            + " alias magnitude increases from " + strategy.targetAliasWorsened.before + " to " + strategy.targetAliasWorsened.after + ".";
+          card.insertBefore(alias, apply);
+        }
         summary.append(card);
       }
     }
@@ -1139,26 +1356,43 @@ class BenchPage {
     if (!box) return;
     box.replaceChildren();
 
-    if (!res.ok) {
+    const addNote = (text, className = "meta-sub") => {
       const p = document.createElement("p");
-      p.className = "error-line";
-      p.textContent = res.reason;
+      p.className = className;
+      p.textContent = text;
       box.append(p);
+    };
+    const basis = res.modelScope === "locked"
+      ? "Locked blocks " + res.modelBlocks.map((b) => "B" + b).join(", ")
+      : (res.modelScope === "expanded" ? "Separate expanded model" : (res.modelScope === "unblocked" ? "Unblocked model" : "Observed blocks"));
+    const termScope = res.include3FI ? "through 3-factor interactions"
+      : (res.include2FI ? "main effects and 2-factor interactions" : "main effects");
+    addNote(basis + " · " + termScope + " · " + res.completedCount + " measured runs in model"
+      + (Number.isInteger(res.rank) ? " · rank " + res.rank + "/" + res.requiredRank : ""));
+    if (res.outOfModelRunIds?.length) {
+      const shown = res.outOfModelRunIds.slice(0, 8);
+      addNote("Excluded from the locked fit: " + shown.join(", ")
+        + (res.outOfModelRunIds.length > shown.length ? " and " + (res.outOfModelRunIds.length - shown.length) + " more" : "")
+        + " measured outside the planned blocks (" + res.unplannedBlocks.map((b) => "B" + b).join(", ") + "). "
+        + "An expanded design shown in the comparison is a separate model, not an ANOVA on the locked design.");
+    }
+    if (res.fallbackReason) {
+      addNote("Showing main effects because the full set of two-factor interactions is not jointly estimable in this model. The design can still alias effects.");
+    }
+    if (!res.ok) {
+      addNote(res.reason, "error-line");
       return;
     }
 
-    const meta = document.createElement("p");
-    meta.className = "meta-sub";
-    meta.textContent = `Completed runs: ${res.completedCount} | R² = ${res.rSquared} | Residual df = ${res.residual.df}`
-      + (res.rmse !== null ? ` | RMSE = ${res.rmse}` : " | Unreplicated (Lenth PSE active)");
-    box.append(meta);
-    if (res.inferenceStatus === "numerically-exact-fit" || res.inferenceStatus === "unavailable") {
-      const note = document.createElement("p");
-      note.className = "meta-sub";
-      note.textContent = res.inferenceStatus === "numerically-exact-fit"
-        ? "The model fits to numerical precision. Effects are shown, but F-tests and outlier flags need measurable residual variance."
-        : "Residual variance could not be estimated. F-tests and outlier flags are unavailable.";
-      box.append(note);
+    addNote("R² = " + (res.rSquaredStatus === "constant-response" ? "not defined (constant response)" : readableNumber(res.rSquared))
+      + " | Residual df = " + res.residual.df + " | RMSE = " + readableNumber(res.rmse));
+    if (res.inferenceStatus === "no-residual-df") {
+      addNote("There are no residual degrees of freedom. Effects are estimates only; F-tests, p-values and outlier flags are unavailable."
+        + (res.lenth?.pse > 0 ? " Lenth PSE is exploratory, not a p-value." : ""));
+    } else if (res.inferenceStatus === "numerically-exact-fit") {
+      addNote("The fit is exact to numerical precision. Do not treat roundoff in RMSE as measured noise; no F-tests or outlier flags are shown.");
+    } else if (res.inferenceStatus === "unavailable") {
+      addNote("Residual variance could not be estimated. F-tests and outlier flags are unavailable.");
     }
 
     const tbl = document.createElement("table");
@@ -1178,10 +1412,10 @@ class BenchPage {
       if (row.significant || row.likelyActive) tr.className = "row-sig";
       const cells = [
         row.term,
-        row.effect > 0 ? `+${row.effect}` : String(row.effect),
-        row.ss !== null ? String(row.ss) : "—",
-        row.fStat !== null ? String(row.fStat) : "—",
-        row.pValue !== null ? (row.pValue < 0.001 ? "< 0.001" : String(row.pValue)) : (row.likelyActive ? "Active (Lenth)" : "—"),
+        (row.effect > 0 ? "+" : "") + readableNumber(row.effect),
+        row.ss !== null ? readableNumber(row.ss) : "-",
+        row.fStat !== null ? readableNumber(row.fStat) : "-",
+        row.pValue !== null ? (row.pValue < 0.001 ? "< 0.001" : readableNumber(row.pValue)) : (row.likelyActive ? "Screened (Lenth)" : "-"),
       ];
       cells.forEach((c, idx) => {
         const td = document.createElement("td");
@@ -1208,13 +1442,13 @@ class BenchPage {
       const p = o.bonferroniP === null ? "unavailable" : (o.bonferroniP < 0.000001 ? "< 0.000001" : o.bonferroniP);
       alert.textContent = `Outlier Glitch Flagged: ${o.runId} (y = ${o.y}, fitted = ${o.fitted}, R-student t = ${t}, Cook's D = ${o.cooksD}, Bonferroni p = ${p}).`;
       if (res.withoutOutliers) {
-        alert.textContent += ` Removing ${res.withoutOutliers.removedRunIds.join(", ")} cuts RMSE from ${res.rmse} to ${res.withoutOutliers.afterRmse}.`;
+        alert.textContent += ` Without ${res.withoutOutliers.removedRunIds.join(", ")}, RMSE is ${readableNumber(res.withoutOutliers.afterRmse)} (all runs: ${readableNumber(res.rmse)}).`;
       }
       box.append(alert);
     }
   }
 
-  renderReplicationPanel() {
+  renderReplicationPanel(keepInputs = false) {
     const sheetHost = document.querySelector("#replication-table-wrap");
     const plotHost = document.querySelector("#replication-forest-plot");
     const verdictEl = document.querySelector("#replication-verdict");
@@ -1244,57 +1478,72 @@ class BenchPage {
     }
 
     // Editable blinded Lab B table
-    const tbl = document.createElement("table");
-    tbl.className = "data-table compact";
-    const thead = document.createElement("thead");
-    const hr = document.createElement("tr");
-    for (const h of ["Blind", "Run", "Blk", ...sheet.factorCodes, "Lab B y"]) {
-      const th = document.createElement("th");
-      th.scope = "col";
-      th.textContent = h;
-      hr.append(th);
+    if (!keepInputs || !sheetHost.firstElementChild) {
+      const tbl = document.createElement("table");
+      tbl.className = "data-table compact";
+      const thead = document.createElement("thead");
+      const hr = document.createElement("tr");
+      for (const h of ["Blind", "Run", "Blk", ...sheet.factorCodes, "Lab B y"]) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = h;
+        hr.append(th);
+      }
+      thead.append(hr);
+      const tbody = document.createElement("tbody");
+      for (const r of sheet.runs) {
+        const tr = document.createElement("tr");
+        const baseCells = [r.blindCode, r.runId, `B${r.plannedBlock}`, ...sheet.factorCodes.map((c) => (r.plannedLevels[c] > 0 ? "+1" : "-1"))];
+        baseCells.forEach((v) => {
+          const td = document.createElement("td");
+          td.className = "mono";
+          td.textContent = v;
+          tr.append(td);
+        });
+        const tdY = document.createElement("td");
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = "any";
+        inp.className = "cell-input";
+        inp.dataset.repMeasurement = r.blindCode;
+        inp.value = r.y === null || r.y === undefined ? "" : String(r.y);
+        inp.setAttribute("aria-label", `Replication outcome for ${r.blindCode}`);
+        const preserveInvalid = () => {
+          const input = numberFieldValue(inp);
+          const notice = document.querySelector("#replication-entry-status");
+          if (notice) notice.textContent = "";
+          if (!input.ok) {
+            inp.value = Number.isFinite(r.y) ? String(r.y) : "";
+            if (notice) notice.textContent = "Enter a valid Lab B measurement. The previous value was kept.";
+          }
+          return input;
+        };
+        inp.addEventListener("blur", () => { if (inp.validity.badInput) preserveInvalid(); });
+        const saveLabB = () => {
+          const parsed = preserveInvalid();
+          if (!parsed.ok || parsed.value === r.y) return;
+          this.store.updateReplicationOutcome(r.runId, parsed.value);
+          this.render({ keepRunInputs: true, keepReplicationInputs: true });
+        };
+        inp.addEventListener("change", saveLabB);
+        inp.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== "Tab") return;
+          const parsed = numberFieldValue(inp);
+          if (event.key === "Tab" && (!parsed.ok || parsed.value === r.y)) return;
+          const inputs = [...sheetHost.querySelectorAll("[data-rep-measurement]")];
+          const next = inputs[inputs.indexOf(inp) + (event.shiftKey ? -1 : 1)];
+          if (!next && event.key === "Tab") return;
+          event.preventDefault();
+          saveLabB();
+          if (parsed.ok) next?.focus();
+        });
+        tdY.append(inp);
+        tr.append(tdY);
+        tbody.append(tr);
+      }
+      tbl.append(thead, tbody);
+      sheetHost.replaceChildren(tbl);
     }
-    thead.append(hr);
-    const tbody = document.createElement("tbody");
-    for (const r of sheet.runs) {
-      const tr = document.createElement("tr");
-      const baseCells = [r.blindCode, r.runId, `B${r.plannedBlock}`, ...sheet.factorCodes.map((c) => (r.plannedLevels[c] > 0 ? "+1" : "-1"))];
-      baseCells.forEach((v) => {
-        const td = document.createElement("td");
-        td.className = "mono";
-        td.textContent = v;
-        tr.append(td);
-      });
-      const tdY = document.createElement("td");
-      const inp = document.createElement("input");
-      inp.type = "number";
-      inp.step = "any";
-      inp.className = "cell-input";
-      inp.value = r.y === null || r.y === undefined ? "" : String(r.y);
-      inp.setAttribute("aria-label", `Replication outcome for ${r.blindCode}`);
-      const preserveInvalid = () => {
-        const input = numberFieldValue(inp);
-        const notice = document.querySelector("#replication-entry-status");
-        if (notice) notice.textContent = "";
-        if (!input.ok) {
-          inp.value = Number.isFinite(r.y) ? String(r.y) : "";
-          if (notice) notice.textContent = "Enter a valid Lab B measurement. The previous value was kept.";
-        }
-        return input;
-      };
-      inp.addEventListener("blur", () => { if (inp.validity.badInput) preserveInvalid(); });
-      inp.addEventListener("change", () => {
-        const parsed = preserveInvalid();
-        if (!parsed.ok) return;
-        this.store.updateReplicationOutcome(r.runId, parsed.value);
-        this.renderReplicationPanel();
-      });
-      tdY.append(inp);
-      tr.append(tdY);
-      tbody.append(tr);
-    }
-    tbl.append(thead, tbody);
-    sheetHost.replaceChildren(tbl);
 
     // SVG Effect-Comparison Forest Plot (Original Lab vs. Lab B)
     const comp = this.store.replicationComparison;
@@ -1440,6 +1689,7 @@ class BenchPage {
       inp.addEventListener("change", () => {
         this.store.updatePrivateFactor(code, inp.value);
         this.renderPrivacyVault();
+        this.refreshBackupState();
       });
       row.append(badge, inp);
       list.append(row);
@@ -1465,6 +1715,9 @@ class BenchPage {
         const r = this.store.lastSealReceipt;
         receiptBox.className = "receipt-box visible";
         receiptBox.textContent = `Sealed ${r.protocolId} (${r.designFamily}) — SHA-256: ${r.commitmentSha256}`;
+      } else if (this.store.lockedEnvelope) {
+        receiptBox.className = "receipt-box visible";
+        receiptBox.textContent = "Local protocol " + this.store.lockedEnvelope.protocolId + " restored from backup. This is not a Registry verdict.";
       } else {
         receiptBox.className = "receipt-box";
         receiptBox.textContent = "";

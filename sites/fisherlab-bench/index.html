@@ -139,15 +139,35 @@
           <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="bench-block2-hint">Simulate: Lose Entire Block 2</button>
           <button type="button" id="btn-toggle-view" class="primary-btn" aria-controls="view-repair-compare" aria-expanded="false">Switch to Repair Comparison Table</button>
           <button type="button" id="btn-undo" class="ghost-btn" disabled>Undo</button>
-          <button type="button" id="btn-export-rep" class="ghost-btn" aria-controls="run-export-panel" aria-expanded="false">Preview blinded CSV</button>
+          <button type="button" id="btn-export-rep" class="ghost-btn" aria-controls="run-export-panel" aria-expanded="false">Preview blinded replication CSV</button>
         </div>
       </div>
 
       <p id="workspace-feedback" class="workspace-feedback" role="status" hidden></p>
+      <div class="workspace-persistence">
+        <details id="workspace-backup">
+          <summary>Workspace backup</summary>
+          <p class="hint">Keep working after a reload by downloading a private JSON backup. It includes responses, run status and private labels in plain text. FisherLab does not autosave or upload it. The blinded replication CSV is a different file: it contains the original coded schedule only.</p>
+          <div class="toolbar-actions">
+            <button type="button" id="btn-backup-download" class="ghost-btn">Download private backup</button>
+            <button type="button" id="btn-backup-choose" class="ghost-btn">Open backup</button>
+            <input type="file" id="backup-file" hidden accept=".json,application/json">
+            <button type="button" id="btn-backup-mark" class="ghost-btn" hidden>Confirm backup saved</button>
+          </div>
+          <p id="backup-notice" class="hint" role="status"></p>
+          <div id="backup-confirm" class="unsaved-confirm" role="group" aria-label="Replace the open workspace" hidden>
+            <p id="backup-preview"></p>
+            <button type="button" id="btn-backup-cancel" class="ghost-btn">Keep workspace</button>
+            <button type="button" id="btn-backup-restore" class="primary-btn">Replace with backup</button>
+          </div>
+        </details>
+        <p id="backup-state" class="hint" aria-live="polite">No unsaved changes.</p>
+      </div>
       <div id="damage-banner" class="damage-banner" role="status" hidden></div>
 
       <p id="bench-block2-hint" class="hint" hidden>No active planned Block 2 runs in this experiment.</p>
       <div id="view-run-sheet">
+        <p id="measurement-keyboard-hint" class="hint">When editing a measurement, press Enter or Tab to save and move to the next measurement. Shift+Tab moves back after an edit.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Editable experimental run sheet">
           <table class="data-table">
             <thead id="run-sheet-head"></thead>
@@ -163,6 +183,18 @@
         </p>
         <p id="repair-scope-hint" class="hint compare-scope-hint"></p>
         <div id="repair-option-summary" class="repair-option-summary"></div>
+        <section class="decision-brief" aria-labelledby="decision-brief-title">
+          <h4 id="decision-brief-title">Decide what to run next</h4>
+          <div class="decision-criteria">
+            <label>Maximum added runs <input id="decision-budget" type="number" min="0" max="512" step="1" value="3"></label>
+            <label>Minimum projected D-efficiency (%) <input id="decision-target" type="number" min="0" max="100" step="0.01" value="0"></label>
+          </div>
+          <p id="decision-measured" class="hint"></p>
+          <p id="decision-result" role="status"></p>
+          <button type="button" id="btn-decision-copy" class="ghost-btn">Copy coded decision brief</button>
+          <span id="decision-copy-notice" class="hint" role="status"></span>
+          <pre id="decision-copy-fallback" class="csv-pre" tabindex="0" aria-label="Coded decision brief" hidden></pre>
+        </section>
         <details id="repair-scope-details" class="repair-scope" hidden>
           <summary>Which original blocks can be revisited?</summary>
           <p class="hint">Closing a block constrains the rescue search, not the locked model.</p>
@@ -176,8 +208,8 @@
 
       <div id="run-export-panel" class="run-export-panel" hidden>
         <p id="run-export-status" class="hint" role="status"></p>
-        <a id="run-export-download" class="secondary-btn csv-download" hidden>Download blinded CSV</a>
-        <pre id="rep-csv-box" class="csv-pre" tabindex="0" aria-label="Blinded CSV preview"></pre>
+        <a id="run-export-download" class="secondary-btn csv-download" hidden>Download blinded replication CSV</a>
+        <pre id="rep-csv-box" class="csv-pre" tabindex="0" aria-label="Original schedule for a blinded replication"></pre>
       </div>
     </section>
 

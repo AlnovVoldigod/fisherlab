@@ -75,6 +75,8 @@ node scripts/configure_origins.mjs \
 - All deterministic design, partial repair, ANOVA, outlier, and SHA-256 verification tools run **100% locally in the browser with zero API key**.
 - When using the chat assistant, your chat messages and non-private bench state are sent either to our keyless publisher-funded Cloudflare Workers AI demo router (`https://fisherlab-router.fisherlab-alnov.workers.dev/v1`, running `@cf/meta/llama-3.3-70b-instruct-fp8-fast` with per-IP daily limits) or to the BYOK LLM provider you configure in **AI model settings** (default BYOK router: **Mozilla Otari** `https://api.otari.ai/api/v1` with `alibaba/qwen3.8-flash`). Visitor keys are never sent to the publisher-funded router.
 - Local `sly_data` factor labels and private hypothesis notes are never included in partner calls or preregistration envelopes.
+- **Workspace backup** is an explicit local JSON download of the active Bench, including measurements and private labels in readable text. It is not auto-saved or uploaded by FisherLab. Keep it private. Restoring that file does not send partner requests or restore an old audit as current. The separate blinded replication CSV contains the original coded schedule, not the current worksheet.
+- Bench ANOVA uses measured rows in the original planned blocks. The full set of two-factor interactions is included automatically on supported small designs only when jointly estimable in that scope. Constant responses do not define R²; saturated or numerically exact fits do not supply p-values.
 - When testing locally with your own key, delete the saved setup under **Advanced settings (optional)** and close the tab when done.
 
 ## License

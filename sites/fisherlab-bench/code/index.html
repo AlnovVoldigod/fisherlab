@@ -45,7 +45,7 @@
         <li>Click <strong>Switch to Repair Comparison Table</strong>. <strong>Composite +3</strong> regains 6/6 rank at a projected <strong>90.71% D-efficiency</strong>; <strong>Exact +4</strong> regains 6/6 at <strong>100%</strong>. More precision costs one more run in this example. Neither option is measured data.</li>
         <li>With the damaged sheet active, choose <strong>Verify Live on Protocol Registry (Origin B, Zero-Key)</strong>. Review the consent card. The second site checks both missing runs and model estimability. No login, API key, or model request is needed on this path.</li>
       </ol>
-      <p><strong>Published Stage 1 evidence, 22 Dec 2026 (WIB), revision <code>2771829</code> only:</strong> the <a href="https://958c33a6.fisherlab-bench.pages.dev/">Bench release</a> and <a href="https://56f70559.fisherlab-registry.pages.dev/">Registry release</a> both returned P1-P6 PASS with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">official checker</a>. P2 used the publisher-funded router; Otari BYOK was not tested. This dated result is not certification of a later bundle.</p>
+      <p><strong>Stage 1 record, 22 Dec 2026 (WIB), revision <code>4d6af64</code> only:</strong> the <a href="https://db945c93.fisherlab-bench.pages.dev/">Bench release</a> and <a href="https://db5a6c88.fisherlab-registry.pages.dev/">Registry release</a> both returned P1-P6 PASS with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">official checker</a>. P2 used the publisher-funded router; Otari BYOK was not tested. The record does not certify later builds.</p>
       <p><a href="./files/JUDGE_HANDOFF.md">Full judge instructions and evidence notes</a> · <a href="./files/PILOT_PROTOCOL.md">Spreadsheet pilot protocol</a>. The repro ZIP includes the input CSVs and scorecard template. No pilot result has been measured.</p>
     </section>
 
@@ -153,6 +153,7 @@ node scripts/prepare_judge_pilot.mjs --check</pre>
       auditExecutionAgainstProtocol,
     } from "../js/core/index.mjs";
     import { BenchStore } from "../js/bench-store.js";
+    import { evaluateTextbookQ2 } from "../js/core/textbook.mjs";
 
     const close = (a, b, tol = 1e-2) => Number.isFinite(a) && Math.abs(a - b) <= tol;
     const out = document.querySelector("#live-check-output");
@@ -170,11 +171,8 @@ node scripts/prepare_judge_pilot.mjs --check</pre>
         check("1. doe-paper Q1: 2^(7-3) Res IV 8-word relation", q1.runs.length === 16 && q1.resolution === 4 && [...q1.definingWords].sort().join(",") === ["I", "ABCE", "BCDF", "ACDG", "ADEF", "BDEG", "ABFG", "CEFG"].sort().join(","), q1.definingRelation);
 
         // 2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE
-        const q2Rows = [[-1,-1,-1,45],[1,-1,-1,71],[-1,1,-1,48],[1,1,-1,65],[-1,-1,1,68],[1,-1,1,60],[-1,1,1,80],[1,1,1,65]];
-        const q2Runs = q2Rows.map(([A,B,C,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: 1, plannedBlock: 1, plannedLevels: {A,B,C}, actualLevels: {A,B,C}, status: "completed", y }));
-        const q2 = analyzeExperiment(q2Runs, ["A","B","C"], { include2FI: true, include3FI: true });
-        const q2m = Object.fromEntries(q2.anova.map((r) => [r.term, r.effect]));
-        check("2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE", q2.ok && Object.entries({A:5, B:3.5, C:11, "A:B":-4, "A:C":-16.5, "B:C":-11, "A:B:C":0.5}).every(([term, effect]) => close(q2m[term], effect, 1e-4)) && close(q2.lenth?.pse, 7.5, 1e-4), `A=${q2m.A}, C=${q2m.C}, A:C=${q2m["A:C"]}, PSE=${q2.lenth?.pse}`);
+        const q2 = evaluateTextbookQ2();
+        check("2. doe-paper Q2: Unreplicated 2^3 exact effects + Lenth PSE", q2.pass, q2.detail);
 
         // 3. doe-paper Q3: Blocked 2^2 Type-III ANOVA exact SS/F/p
         const q3Rows = [[1,-1,-1,52],[1,1,-1,61],[1,-1,1,55],[1,1,1,74],[2,-1,-1,56],[2,1,-1,64],[2,-1,1,58],[2,1,1,79]];

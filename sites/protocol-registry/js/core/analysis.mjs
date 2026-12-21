@@ -15,6 +15,14 @@ import {
 } from "./linalg.mjs";
 import { buildModelMatrix } from "./design.mjs";
 
+// Keep meaningful nonzero quantities that decimal-place rounding would erase.
+// JSON has no finite representation for numbers outside Number's range.
+function reportValue(value, digits = 4) {
+  if (!Number.isFinite(value)) return null;
+  if (value !== 0 && (Math.abs(value) < 10 ** -digits || Math.abs(value) > 1e15)) return value;
+  return roundNum(value, digits);
+}
+
 /**
  * Computes numerical alias matrix A = (X1^T X1)^{-1} X1^T X2
  * where X1 = primary model (Intercept + Blocks + Main effects) and X2 = all 2-factor interactions.
@@ -171,7 +179,7 @@ export function computeLenthPSE(effects) {
   const s0 = 1.5 * median(absEff);
   const trimmed = absEff.filter((v) => v < 2.5 * s0);
   const pse = trimmed.length > 0 ? 1.5 * median(trimmed) : s0;
-  return { s0: roundNum(s0, 4), pse: roundNum(pse, 4) };
+  return { s0: reportValue(s0), pse: reportValue(pse), pseEstimate: pse };
 }
 
 /**
@@ -181,47 +189,66 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
   const completed = runs.filter(
     (r) => r.status === "completed" && r.y !== null && r.y !== undefined && Number.isFinite(Number(r.y)),
   );
-  if (completed.length < 3) {
-    return {
-      ok: false,
-      reason: `Need at least 3 completed runs with numeric responses y to analyze (currently ${completed.length}).`,
-      completedCount: completed.length,
-    };
-  }
-
-  const y = completed.map((r) => Number(r.y));
   const includeBlock = options.includeBlock ?? "auto";
-
-  // Automatically pick highest estimable model unless caller explicitly specifies
-  let include2FI = options.include2FI;
-  let include3FI = options.include3FI ?? false;
-  if (include2FI === undefined) {
-    const twoFiCandidate = buildModelMatrix(completed, factorCodes, { includeBlock, include2FI: true, include3FI: false });
-    const q2 = computeDesignQuality(twoFiCandidate.X);
-    include2FI = q2.fullRank && completed.length >= twoFiCandidate.terms.length;
-  }
-
-  const { X, terms, uniqueBlocks, modelBlocks, emptyLockedBlocks } = buildModelMatrix(completed, factorCodes, {
+  const lockedBlocks = options.lockedBlocks;
+  const strictLockedBlocks = Array.isArray(lockedBlocks) && lockedBlocks.length > 0
+    && options.strictLockedBlocks !== false;
+  const include3FI = options.include3FI ?? false;
+  const common = {
     includeBlock,
-    lockedBlocks: options.lockedBlocks,
-    include2FI,
+    lockedBlocks,
+    strictLockedBlocks,
     include3FI,
     usePlannedLevels: options.usePlannedLevels ?? false,
-  });
+  };
+  const automaticModel = options.include2FI === undefined && !include3FI;
+  // An automatic interaction model must be estimable on the SAME rows and
+  // planned blocks as the final fit. An explicit 2FI request is not silently
+  // downgraded: the caller sees the alias/insufficient-rank result.
+  const candidate = automaticModel ? buildModelMatrix(completed, factorCodes, { ...common, include2FI: true }) : null;
+  const include2FI = automaticModel ? computeDesignQuality(candidate.X).fullRank
+    : (options.include2FI ?? true);
+  const model = candidate && include2FI ? candidate : buildModelMatrix(completed, factorCodes, { ...common, include2FI });
+  const { X, terms, effectiveRuns, modelBlocks, emptyLockedBlocks, unplannedBlocks, outOfModelRunIds } = model;
+  const y = effectiveRuns.map((r) => Number(r.y));
+  const scope = {
+    completedCount: effectiveRuns.length,
+    observedCompletedCount: completed.length,
+    modelScope: strictLockedBlocks && includeBlock !== false ? "locked"
+      : (lockedBlocks?.length && includeBlock !== false ? "expanded" : (includeBlock === false ? "unblocked" : "observed")),
+    modelTerms: terms.map((t) => t.name),
+    requiredRank: terms.length,
+    modelBlocks: includeBlock === false ? [] : modelBlocks,
+    blocksUsed: Array.from(new Set(effectiveRuns.map((r) => Number(r.block ?? r.plannedBlock ?? 1)))).sort((a, b) => a - b),
+    emptyLockedBlocks,
+    unplannedBlocks,
+    outOfModelRunIds,
+    automaticModel,
+    include2FI,
+    include3FI,
+    fallbackReason: automaticModel && !include2FI ? "interactions-not-jointly-estimable" : null,
+  };
+  if (effectiveRuns.length < 3) {
+    return {
+      ...scope,
+      ok: false,
+      reason: `Need at least 3 completed runs with numeric responses y in this model (currently ${effectiveRuns.length}).`,
+      rank: computeDesignQuality(X).rank,
+    };
+  }
 
   const fit = fitOLS(X, y);
   if (!fit.ok) {
     const depNames = (fit.quality?.dependentCols || []).map((i) => terms[i]?.name).filter(Boolean);
-    const emptyNote = emptyLockedBlocks.length
+    const emptyNote = strictLockedBlocks && emptyLockedBlocks.length
       ? ` Empty planned block(s): Block ${emptyLockedBlocks.join(", ")}.`
       : "";
     return {
+      ...scope,
       ok: false,
-      reason: `${fit.reason}${depNames.length ? ` Unestimable locked term(s): [${depNames.join(", ")}].` : ""}${emptyNote}`,
-      completedCount: completed.length,
-      modelTerms: terms.map((t) => t.name),
+      reason: `${fit.reason}${depNames.length ? ` Dependent term(s) in this basis: [${depNames.join(", ")}].` : ""}${emptyNote}`,
+      rank: fit.quality.rank,
       unestimableTerms: depNames,
-      emptyLockedBlocks,
       quality: fit.quality,
     };
   }
@@ -232,62 +259,65 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
     const term = terms[j];
     const reducedX = X.map((row) => row.filter((_, idx) => idx !== j));
     const reducedFit = fitOLS(reducedX, y);
-    const ss = reducedFit.ok ? Math.max(0, reducedFit.sse - fit.sse) : null;
+    // Same y and reference in both fits; compare scaled sums before restoring
+    // physical units, where squares may exceed floating-point range.
+    const scaledSs = reducedFit.ok ? Math.max(0, reducedFit.scaledSse - fit.scaledSse) : null;
+    const ss = scaledSs !== null ? (scaledSs * fit.responseScale) * fit.responseScale : null;
     const df = 1;
     const ms = ss !== null ? ss / df : null;
-    const fStat = ms !== null && fit.hasResidualVariance ? ms / fit.mse : null;
+    const fStat = scaledSs !== null && fit.hasResidualVariance ? (scaledSs / df) / fit.scaledMse : null;
     const pValue = fStat !== null && fit.dfResid > 0 ? fTestPValue(fStat, df, fit.dfResid) : null;
     // Coded -1/+1 factorial effect is 2 * beta_j (for block_indicator 0/1 it is 1 * beta_j)
     const effect = term.kind === "block_indicator" ? fit.beta[j] : 2 * fit.beta[j];
     anovaRows.push({
       term: term.name,
       kind: term.kind,
-      effect: roundNum(effect, 4),
+      effect: reportValue(effect),
       effectEstimate: effect, // Full precision for direction comparisons, not the display value.
-      beta: roundNum(fit.beta[j], 4),
-      ss: ss !== null ? roundNum(ss, 4) : null,
+      beta: reportValue(fit.beta[j]),
+      ss: reportValue(ss),
       df,
-      ms: ms !== null ? roundNum(ms, 4) : null,
-      fStat: fStat !== null ? roundNum(fStat, 3) : null,
-      pValue: pValue !== null ? roundNum(pValue, 6) : null,
+      ms: reportValue(ms),
+      fStat: reportValue(fStat, 3),
+      pValue,
       significant: pValue !== null ? pValue < 0.05 : null,
     });
   }
 
   // Unreplicated screening via Lenth PSE when dfResid === 0
   let lenth = null;
-  if (fit.dfResid === 0) {
-    const nonBlockEffects = anovaRows.filter((r) => r.kind !== "block" && r.kind !== "block_indicator");
-    lenth = computeLenthPSE(nonBlockEffects.map((r) => r.effect));
-    if (lenth && lenth.pse > 0) {
+  if (fit.dfResid === 0 && terms.every((term) => !term.kind.startsWith("block"))) {
+    const nonBlockEffects = anovaRows.filter((r) => Number.isFinite(r.effectEstimate));
+    lenth = computeLenthPSE(nonBlockEffects.map((r) => r.effectEstimate));
+    if (lenth && lenth.pseEstimate > 0) {
       for (const row of nonBlockEffects) {
-        row.lenthRatio = roundNum(Math.abs(row.effect) / lenth.pse, 2);
-        row.likelyActive = Math.abs(row.effect) > 2.2 * lenth.pse;
+        row.lenthRatio = roundNum(Math.abs(row.effectEstimate) / lenth.pseEstimate, 2);
+        row.likelyActive = Math.abs(row.effectEstimate) > 2.2 * lenth.pseEstimate;
       }
     }
   }
 
   // Outlier & influence forensics using exact Bonferroni-adjusted R-student test
   const runDiagnostics = fit.diagnostics.map((d, idx) => {
-    const run = completed[idx];
+    const run = effectiveRuns[idx];
     const extP = d.externalStud !== null && fit.dfResid > 1
       ? (Number.isFinite(d.externalStud) ? tTestTwoSidedPValue(d.externalStud, fit.dfResid - 1) : 0)
       : null;
-    const bonferroniP = extP !== null ? Math.min(1, extP * completed.length) : null;
+    const bonferroniP = extP !== null ? Math.min(1, extP * effectiveRuns.length) : null;
     const flagged = (bonferroniP !== null && bonferroniP < 0.05)
       || (d.cooksD !== null && d.cooksD >= 0.85 && Math.abs(d.externalStud ?? 0) >= 3.5);
     return {
       runId: run.runId,
       stdOrder: run.stdOrder,
       block: run.block,
-      y: roundNum(d.y, 4),
-      fitted: roundNum(d.fitted, 4),
-      residual: roundNum(d.residual, 4),
+      y: reportValue(d.y),
+      fitted: reportValue(d.fitted),
+      residual: reportValue(d.residual),
       leverage: roundNum(d.leverage, 4),
       internalStud: roundNum(d.internalStud, 3),
       externalStud: Number.isFinite(d.externalStud) ? roundNum(d.externalStud, 3) : null,
       externalStudUnbounded: d.externalStud === Infinity || d.externalStud === -Infinity,
-      bonferroniP: bonferroniP !== null ? roundNum(bonferroniP, 6) : null,
+      bonferroniP,
       cooksD: roundNum(d.cooksD, 4),
       flagged,
     };
@@ -299,10 +329,12 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
   let withoutOutliers = null;
   if (flaggedOutliers.length > 0 && options.computeSensitivity !== false) {
     const badIds = new Set(flaggedOutliers.map((d) => d.runId));
-    const cleanedRuns = completed.filter((r) => !badIds.has(r.runId));
+    const cleanedRuns = effectiveRuns.filter((r) => !badIds.has(r.runId));
     if (cleanedRuns.length > terms.length) {
       const refit = analyzeExperiment(cleanedRuns, factorCodes, {
         includeBlock,
+        lockedBlocks,
+        strictLockedBlocks,
         include2FI,
         include3FI,
         usePlannedLevels: options.usePlannedLevels,
@@ -317,7 +349,7 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
               term: row.term,
               beforeEffect: row.effect,
               afterEffect: after ? after.effect : null,
-              delta: after ? roundNum(after.effect - row.effect, 4) : null,
+              delta: after ? reportValue(after.effectEstimate - row.effectEstimate) : null,
               afterPValue: after ? after.pValue : null,
             };
           }),
@@ -328,25 +360,23 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
   }
 
   return {
+    ...scope,
     ok: true,
-    completedCount: completed.length,
-    modelTerms: terms.map((t) => t.name),
-    blocksUsed: uniqueBlocks,
-    include2FI,
-    include3FI,
-    intercept: roundNum(fit.beta[0], 4),
+    rank: fit.quality.rank,
+    intercept: reportValue(fit.beta[0]),
     anova: anovaRows,
     residual: {
-      ss: roundNum(fit.sse, 4),
+      ss: reportValue(fit.sse),
       df: fit.dfResid,
-      ms: fit.mse !== null ? roundNum(fit.mse, 4) : null,
+      ms: reportValue(fit.mse),
     },
-    rmse: fit.sigma !== null ? roundNum(fit.sigma, 4) : null,
+    rmse: Number.isFinite(fit.sigma) ? fit.sigma : null,
     inferenceStatus: fit.dfResid === 0 ? "no-residual-df" : (fit.hasResidualVariance
       ? "available"
       : (Number.isFinite(fit.sigma) ? "numerically-exact-fit" : "unavailable")),
-    rSquared: roundNum(fit.rSquared, 5),
-    adjRSquared: roundNum(fit.adjRSquared, 5),
+    rSquaredStatus: !fit.hasResponseVariation ? "constant-response" : (fit.rSquared === null ? "unavailable" : "available"),
+    rSquared: fit.rSquared,
+    adjRSquared: fit.adjRSquared,
     dEfficiency: roundNum(fit.quality.dEfficiency, 2),
     lenth,
     runDiagnostics,

@@ -49,6 +49,8 @@ FisherLab does **not** claim D-optimal optimization always beats naive re-runs. 
 
 ## 4. Version-scoped Stage 1 evidence
 
+**Observed public release 4d6af64, 22 December 2026 WIB:** [Bench (db945c93)](https://db945c93.fisherlab-bench.pages.dev/) and [Registry (db5a6c88)](https://db5a6c88.fisherlab-registry.pages.dev/) both returned **P1-P6 PASS, exit 0** on the official checker in WSL2 Chrome (publisher P2 HTTP 200; Otari BYOK not exercised). The [evidence summary](CHECKER_EVIDENCE.md) labels each tested revision. This does not certify any later release.
+
 **Observed public release 2771829 — 22 December 2026 WIB:** [Origin A (958c33a6)](https://958c33a6.fisherlab-bench.pages.dev/) and [Origin B (56f70559)](https://56f70559.fisherlab-registry.pages.dev/) both returned **PASS (exit 0, P1–P6)** under the [official checker 59efd7299d35](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md) from Ubuntu WSL2. P2 used the published keyless publisher router and returned HTTP 200; Otari BYOK was not tested. P3–P6 used the checker's scripted visits. No human pilot was evaluated. A later candidate still needs a live checker rerun.
 
 ### Historical checker archive: 44a8da5 (PASS / WARN / SKIPPED separated)

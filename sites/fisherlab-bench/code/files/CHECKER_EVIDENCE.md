@@ -2,6 +2,15 @@
 
 This is an operator summary, not checker output. It does not announce a PASS for any unlisted build.
 
+## Public revision 4d6af64: 2026-12-21 22:16 UTC / 22 December 05:16 WIB
+
+| Public target at test time | Immutable served build | Official Stage 1 |
+|---|---|---|
+| [Bench](https://fisherlab-bench.pages.dev/) | [db945c93](https://db945c93.fisherlab-bench.pages.dev/) | P1-P6 PASS, exit 0 |
+| [Registry](https://fisherlab-registry.pages.dev/) | [db5a6c88](https://db5a6c88.fisherlab-registry.pages.dev/) | P1-P6 PASS, exit 0 |
+
+The tested production files matched these immutable deployments. The unmodified official checker 59efd7299d35 ran in Ubuntu WSL2 with Chrome. One existing publisher-route request per site returned HTTP 200 for P2. Otari BYOK was not exercised. P3-P6 were scripted official visits, not a human pilot. This is redacted evidence for this one revision, not the raw log or a certificate for later deployments.
+
 ## Public revision 2771829: 2026-12-21 UTC / 22 December WIB
 
 | Target checked on its production hostname | Immutable served build | Official Stage 1 result |

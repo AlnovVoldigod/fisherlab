@@ -21,6 +21,7 @@ import {
 } from "../packages/doe-repair-core/src/index.mjs";
 import { BenchStore } from "../sites/fisherlab-bench/js/bench-store.js";
 import { RegistryStore } from "../sites/protocol-registry/js/registry-store.js";
+import { evaluateTextbookQ2 } from "../packages/doe-repair-core/src/textbook.mjs";
 
 const asJson = process.argv.includes("--json");
 const results = { textbook: [], audit: [], repair: [] };
@@ -42,12 +43,8 @@ function close(a, b, tol = 1e-2) {
 }
 {
   // Q2: Unreplicated 2^3 exact effects
-  const rows = [[-1,-1,-1,45],[1,-1,-1,71],[-1,1,-1,48],[1,1,-1,65],[-1,-1,1,68],[1,-1,1,60],[-1,1,1,80],[1,1,1,65]];
-  const runs = rows.map(([A,B,C,y], i) => ({ runId: `R0${i+1}`, stdOrder: i+1, block: 1, plannedBlock: 1, plannedLevels: {A,B,C}, actualLevels: {A,B,C}, status: "completed", y }));
-  const a = analyzeExperiment(runs, ["A","B","C"], { include2FI: true, include3FI: true });
-  const m = Object.fromEntries(a.anova.map((r) => [r.term, r.effect]));
-  const pass = a.ok && close(m.A, 5, 1e-4) && close(m.B, 3.5, 1e-4) && close(m.C, 11, 1e-4) && close(m["A:C"], -16.5, 1e-4) && close(m["A:B:C"], 0.5, 1e-4);
-  results.textbook.push({ id: "DOE-Q2", label: "Unreplicated 2^3 exact effects + Lenth PSE", pass, detail: `A=${m.A}, C=${m.C}, A:C=${m["A:C"]}, PSE=${a.lenth?.pse}` });
+  const { pass, detail } = evaluateTextbookQ2();
+  results.textbook.push({ id: "DOE-Q2", label: "Unreplicated 2^3 exact effects + Lenth PSE", pass, detail });
 }
 {
   // Q3: Blocked 2^2 Type-III ANOVA
