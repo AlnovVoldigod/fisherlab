@@ -317,9 +317,6 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   const includeBlock = options.includeBlock ?? "auto";
   const diagnosis = diagnoseRunSheet(plan, currentRuns, { includeBlock });
   const lockedBlocks = diagnosis.lockedBlocks;
-  const evalBlocks = diagnosis.unplannedBlockAdded
-    ? Array.from(new Set([...lockedBlocks, ...diagnosis.unplannedBlocks])).sort((a, b) => a - b)
-    : lockedBlocks;
   const activeRuns = currentRuns.filter(isActiveRun);
   const spoiledRuns = currentRuns.filter((r) => !isActiveRun(r));
 
@@ -331,9 +328,25 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       ? diagnosis.emptyPlannedBlocks[0]
       : Math.max(1, ...existingBlocks)
   );
-  const strictEval = !diagnosis.unplannedBlockAdded;
-  // Scale stopping target to the design's OWN baseline D-efficiency (crucial for 3+/4-block indicator coding!)
-  const targetDeff = Math.max(20, (diagnosis.baseline.dEfficiency || 100) * 0.88);
+  // Evaluate the before column and every candidate on precisely the same basis,
+  // including a proposed future block that has no observations yet.
+  const evalBlocks = Array.from(new Set([...lockedBlocks, ...diagnosis.unplannedBlocks, Number(repairBlock)])).sort((a, b) => a - b);
+  const isExpanded = evalBlocks.some((b) => !lockedBlocks.includes(b));
+  const strictEval = !isExpanded;
+  const before = isExpanded
+    ? computeAliasMatrix(activeRuns, factorCodes, { includeBlock, lockedBlocks: evalBlocks, strictLockedBlocks: strictEval, usePlannedLevels: false })
+    : diagnosis.current;
+  const comparisonBasis = {
+    kind: isExpanded ? "expanded" : "locked",
+    blocks: evalBlocks,
+    current: Object.fromEntries(["rank", "requiredRank", "fullRank", "dEfficiency", "maxVif", "infiniteVif", "maxBlockConfounding", "maxPrimaryCorr", "maxMainAlias"].map((k) => [k, before[k]])),
+  };
+  const basisNotice = isExpanded
+    ? `Expanded ${before.requiredRank}-term model (blocks ${evalBlocks.join(", ")}): current and projected columns use this same model, not the original locked baseline. `
+    : "";
+  // No locked-model stopping threshold when the target basis is different.
+  const targetDeff = isExpanded ? (before.fullRank ? before.dEfficiency : 0)
+    : Math.max(20, (diagnosis.baseline.dEfficiency || 100) * 0.88);
 
   const strategies = [];
 
@@ -350,13 +363,13 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       runsToAdd: exactRuns.length,
       totalRunsAfter: activeRuns.length + exactRuns.length,
       restoresFullRank: evalExact.alias.fullRank,
-      dEfficiencyBefore: diagnosis.current.dEfficiency,
+      dEfficiencyBefore: before.dEfficiency,
       dEfficiencyAfter: evalExact.alias.dEfficiency,
-      maxVifBefore: diagnosis.current.maxVif,
+      maxVifBefore: before.maxVif,
       maxVifAfter: evalExact.alias.maxVif,
-      maxPrimaryCorrBefore: diagnosis.current.maxPrimaryCorr,
+      maxPrimaryCorrBefore: before.maxPrimaryCorr,
       maxPrimaryCorrAfter: evalExact.alias.maxPrimaryCorr,
-      maxMainAliasBefore: diagnosis.current.maxMainAlias,
+      maxMainAliasBefore: before.maxMainAlias,
       maxMainAliasAfter: evalExact.alias.maxMainAlias,
       maxBlockConfoundingAfter: evalExact.alias.maxBlockConfounding,
       addedRuns: exactRuns,
@@ -439,13 +452,13 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       runsToAdd: bestDOpt.runs.length,
       totalRunsAfter: activeRuns.length + bestDOpt.runs.length,
       restoresFullRank: bestDOpt.eval.alias.fullRank,
-      dEfficiencyBefore: diagnosis.current.dEfficiency,
+      dEfficiencyBefore: before.dEfficiency,
       dEfficiencyAfter: bestDOpt.eval.alias.dEfficiency,
-      maxVifBefore: diagnosis.current.maxVif,
+      maxVifBefore: before.maxVif,
       maxVifAfter: bestDOpt.eval.alias.maxVif,
-      maxPrimaryCorrBefore: diagnosis.current.maxPrimaryCorr,
+      maxPrimaryCorrBefore: before.maxPrimaryCorr,
       maxPrimaryCorrAfter: bestDOpt.eval.alias.maxPrimaryCorr,
-      maxMainAliasBefore: diagnosis.current.maxMainAlias,
+      maxMainAliasBefore: before.maxMainAlias,
       maxMainAliasAfter: bestDOpt.eval.alias.maxMainAlias,
       maxBlockConfoundingAfter: bestDOpt.eval.alias.maxBlockConfounding,
       addedRuns: bestDOpt.runs,
@@ -476,13 +489,13 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       runsToAdd: foldRuns.length,
       totalRunsAfter: activeRuns.length + foldRuns.length,
       restoresFullRank: evalFold.alias.fullRank,
-      dEfficiencyBefore: diagnosis.current.dEfficiency,
+      dEfficiencyBefore: before.dEfficiency,
       dEfficiencyAfter: evalFold.alias.dEfficiency,
-      maxVifBefore: diagnosis.current.maxVif,
+      maxVifBefore: before.maxVif,
       maxVifAfter: evalFold.alias.maxVif,
-      maxPrimaryCorrBefore: diagnosis.current.maxPrimaryCorr,
+      maxPrimaryCorrBefore: before.maxPrimaryCorr,
       maxPrimaryCorrAfter: evalFold.alias.maxPrimaryCorr,
-      maxMainAliasBefore: diagnosis.current.maxMainAlias,
+      maxMainAliasBefore: before.maxMainAlias,
       maxMainAliasAfter: evalFold.alias.maxMainAlias,
       maxBlockConfoundingAfter: evalFold.alias.maxBlockConfounding,
       addedRuns: foldRuns,
@@ -513,13 +526,14 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
   let honestTradeoff = "All repair runs below are added as PLANNED (unmeasured) rows; their projected metrics take effect only after you execute and record y.";
 
   if (!anyRestoresRank) {
-    honestTradeoff = `No bounded repair option restores full rank for the locked ${diagnosis.current.requiredRank}-term model (${activeRuns.length} usable run(s) remaining). Do not apply a partial rescue; re-run the preregistered protocol from scratch.`;
+    honestTradeoff = `No bounded repair option restores full rank for the ${isExpanded ? "expanded" : "locked"} ${before.requiredRank}-term model (${activeRuns.length} usable run(s) remaining). Do not apply a partial rescue; re-run the preregistered protocol from scratch.`;
     return {
       diagnosis,
+      comparisonBasis,
       repairBlock,
       recommendedId: null,
       parityWithExact: false,
-      honestTradeoff,
+      honestTradeoff: basisNotice + honestTradeoff,
       strategies: strategies.map(({ _score, ...rest }) => ({ ...rest, recommended: false })),
     };
   }
@@ -568,10 +582,11 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
 
   return {
     diagnosis,
+    comparisonBasis,
     repairBlock,
     recommendedId,
     parityWithExact,
-    honestTradeoff,
+    honestTradeoff: basisNotice + honestTradeoff,
     strategies: cleanStrategies,
   };
 }

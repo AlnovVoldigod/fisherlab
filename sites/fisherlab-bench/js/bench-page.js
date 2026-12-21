@@ -742,7 +742,9 @@ class BenchPage {
     hRow.append(thMetric);
 
     const thCurrent = document.createElement("th");
-    thCurrent.textContent = "Current Damaged Bench";
+    const basis = proposal.comparisonBasis;
+    const expanded = basis.kind === "expanded";
+    thCurrent.textContent = expanded ? "Current Damaged Bench (expanded model)" : "Current Damaged Bench";
     hRow.append(thCurrent);
 
     for (const s of proposal.strategies) {
@@ -754,10 +756,10 @@ class BenchPage {
     thead.append(hRow);
 
     const tbody = document.createElement("tbody");
-    const cur = proposal.diagnosis.current;
+    const cur = basis.current;
     const rows = [
       ["Additional Runs Needed (Planned, y Pending)", "0", ...proposal.strategies.map((s) => `+${s.runsToAdd} planned (Total ${s.totalRunsAfter})`)],
-      ["Full Rank Estimable (Locked Model)", cur.fullRank ? `Yes (${cur.rank}/${cur.requiredRank})` : `NO (${cur.rank}/${cur.requiredRank} LOST)`, ...proposal.strategies.map((s) => (s.restoresFullRank ? "Yes (Restored)" : "No"))],
+      [expanded ? "Full Rank Estimable (Expanded Model)" : "Full Rank Estimable (Locked Model)", cur.fullRank ? `Yes (${cur.rank}/${cur.requiredRank})` : `NO (${cur.rank}/${cur.requiredRank} LOST)`, ...proposal.strategies.map((s) => (s.restoresFullRank ? (cur.fullRank ? "Yes (Maintained)" : "Yes (Restored)") : "No"))],
       ["Projected D-Efficiency (%)", cur.fullRank ? `${cur.dEfficiency}%` : "N/A (Rank Lost)", ...proposal.strategies.map((s) => (s.restoresFullRank ? `${s.dEfficiencyAfter}%` : "N/A (Rank Lost)"))],
       ["Projected Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...proposal.strategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
       ["Projected Max Block Column |cos|", String(cur.maxBlockConfounding ?? 0), ...proposal.strategies.map((s) => String(s.maxBlockConfoundingAfter ?? 0))],

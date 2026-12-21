@@ -246,7 +246,11 @@ for (const r of repairSpecs) {
   const postActive = postDiag.unplannedBlockAdded && postDiag.expandedBlockModel ? postDiag.expandedBlockModel : postDiag.current;
   const diagActive = diag.unplannedBlockAdded && diag.expandedBlockModel ? diag.expandedBlockModel : diag.current;
 
-  let regimeMatch = postActive.fullRank && postActive.dEfficiency >= diagActive.dEfficiency;
+  // The current and proposed columns must refer to the same factor/block model.
+  const basisMatches = prop.comparisonBasis.current.requiredRank === diagActive.requiredRank
+    && prop.comparisonBasis.current.dEfficiency === diagActive.dEfficiency
+    && prop.strategies.every((option) => option.dEfficiencyBefore === diagActive.dEfficiency);
+  let regimeMatch = basisMatches && postActive.fullRank && postActive.dEfficiency >= diagActive.dEfficiency;
   if (r.expectedRegime === "true_parity") {
     regimeMatch = regimeMatch && prop.parityWithExact === true && prop.recommendedId === "exact_rerun";
   } else if (r.expectedRegime === "empty_block_locked") {
@@ -274,8 +278,10 @@ for (const r of repairSpecs) {
     label: r.label,
     regime: r.expectedRegime,
     pass: regimeMatch,
-    damagedRank: `${diag.current.rank}/${diag.current.requiredRank}`,
-    damagedDeff: diag.current.dEfficiency,
+    comparisonModel: prop.comparisonBasis.kind,
+    lockedRank: `${diag.current.rank}/${diag.current.requiredRank}`,
+    damagedRank: `${diagActive.rank}/${diagActive.requiredRank}`,
+    damagedDeff: diagActive.fullRank ? diagActive.dEfficiency : null,
     exactSummary: exact ? `+${exact.runsToAdd} -> ${exact.dEfficiencyAfter}% (VIF ${exact.maxVifAfter ?? "inf"}, blk ${exact.maxBlockConfoundingAfter})` : "N/A",
     dOptSummary: `+${dOpt.runsToAdd} -> ${dOpt.dEfficiencyAfter}% (VIF ${dOpt.maxVifAfter ?? "inf"}, blk ${dOpt.maxBlockConfoundingAfter})`,
     parityWithExact: prop.parityWithExact,
@@ -305,13 +311,13 @@ if (asJson) {
   console.log(JSON.stringify({ summary, results }, null, 2));
 } else {
   console.log(`=== FisherLab Labeled Evaluation Suite (${summary.totalCases} Ground-Truth Cases) ===`);
-  console.log(`Overall: ${summary.passedCases}/${summary.totalCases} PASS`);
+  console.log(`Overall: ${summary.passedCases}/${summary.totalCases} ${summary.passedCases === summary.totalCases ? "PASS" : "FAIL"}`);
   console.log(`  A) doe-paper textbook benchmarks:  ${summary.textbookPassed}`);
   console.log(`  B) Audit TPR (missing/drift/tamper): ${summary.auditTruePositiveRate}`);
   console.log(`     Audit FPR (intact controls):      ${summary.auditFalsePositiveRate}`);
   console.log(`     Fail-closed unregistered refusal: ${summary.failClosedRefusalRate}`);
   console.log(`  C) Partial-repair & Undo/VIF suite:  ${summary.repairCasesPassed}`);
-  console.log("\n--- Repair Trade-off Breakdown (Exact vs. Minimum D-Optimal) ---");
+  console.log("\n--- Repair Trade-off Breakdown (Exact vs. Bounded Composite) ---");
   for (const r of results.repair) {
     if (r.detail) {
       console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label}`);
@@ -320,7 +326,7 @@ if (asJson) {
       console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label} (Undo1 VIF exact match: ${r.undo1VifMatch}, Undo2 clean: ${r.undo2Clean}, Rep cleared: ${r.repClearedOnSwitch})`);
     } else {
       console.log(`  [${r.pass ? "PASS" : "FAIL"}] ${r.id} ${r.label}`);
-      console.log(`         Damaged: Rank ${r.damagedRank}, D-eff ${r.damagedDeff}% | Exact: ${r.exactSummary} | D-Opt: ${r.dOptSummary}`);
+      console.log(`         Damaged (${r.comparisonModel} model): Rank ${r.damagedRank}, D-eff ${r.damagedDeff === null ? "N/A (rank lost)" : `${r.damagedDeff}%`} | Exact: ${r.exactSummary} | Composite: ${r.dOptSummary}`);
     }
   }
 }

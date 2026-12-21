@@ -368,7 +368,10 @@ export class BenchStore {
 
   applyRepair(args = {}) {
     const proposal = this.lastRepairProposal ?? proposeRepairStrategies(this.plan, this.runs);
-    const wantedId = String(args.strategyId ?? proposal.recommendedId ?? "d_optimal_rescue").trim();
+    if (!proposal.recommendedId) {
+      return { ok: false, field: "strategyId", reason: "No available repair restores full rank. The run sheet was not changed." };
+    }
+    const wantedId = String(args.strategyId ?? proposal.recommendedId).trim();
     const strategy = proposal.strategies.find((s) => s.id === wantedId);
     if (!strategy) {
       return {
@@ -376,6 +379,9 @@ export class BenchStore {
         field: "strategyId",
         reason: `Strategy "${wantedId}" is not available. Choose one of: ${proposal.strategies.map((s) => s.id).join(", ")}.`,
       };
+    }
+    if (!strategy.restoresFullRank) {
+      return { ok: false, field: "strategyId", reason: "This repair cannot restore full rank. The run sheet was not changed." };
     }
     this._pushUndo();
     this.runs = applyRepairStrategy(this.runs, strategy);

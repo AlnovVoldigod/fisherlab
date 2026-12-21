@@ -5,9 +5,9 @@ Built for the **[Open Agentic Web Challenge](https://cognizant-agenticweb.devpos
 - **Live Origin A (FisherLab Bench):** https://fisherlab-bench.pages.dev/
 - **Live Origin B (Protocol Registry):** https://fisherlab-registry.pages.dev/
 - **Live Publisher-Funded Workers AI Router (keyless judge demo):** https://fisherlab-router.fisherlab-alnov.workers.dev/v1
-- **Reproducible Evaluation & Honest Limits:** [EVALUATION.md](EVALUATION.md) (`node scripts/eval_benchmarks.mjs` — 24/24 labeled cases, 0% audit FPR, 100% fail-closed unregistered refusal)
+- **Reproducible Evaluation & Honest Limits:** [EVALUATION.md](EVALUATION.md) (`node scripts/eval_benchmarks.mjs` — 28/28 labeled cases; no false alarms in 4 intact fixtures; 2/2 unregistered/unknown IDs refused)
 - **Human Pilot Protocol (Non-Espresso `2^(4-1)`):** [PILOT_PROTOCOL.md](PILOT_PROTOCOL.md)
-- **Source & Community Package (`doe-repair-core`):** https://github.com/AlnovVoldigod/fisherlab
+- **Public source, test fixtures and self-contained repro ZIP (no login):** https://fisherlab-bench.pages.dev/code/
 
 ## Why FisherLab Exists
 
@@ -17,7 +17,7 @@ FisherLab turns Design of Experiments into **two interconnected browser-native O
 
 1. **Origin A — `FisherLab Bench` (`sites/fisherlab-bench/`)**
    - **Zero-hallucination deterministic browser math** verified against all 4 benchmark queries in `cognizant-ai-labs/doe-paper/docs/doe/sample_queries.md` (exact GF(2) defining relations, exact Type-III Blocked ANOVA, Lenth PSE, and Bonferroni R-student / Cook's D outlier forensics).
-   - **Mid-Experiment Partial Run Repair & Honest Decision Explainer:** Mark any run as *spoiled/dropped* or shift it to an unplanned execution block. A plain-language **What changed / What you can still conclude** panel and live SVG confounding heatmap immediately explain which terms lost rank vs. which remain estimable with block-drift bias. One click switches into a **side-by-side Repair Comparison Table** (*Exact Re-run* vs *Minimum D-Optimal Rescue* vs *Targeted Foldover*) with an **honest trade-off callout** (explicitly stating when D-optimal ties Exact Re-run vs. when it improves D-efficiency or cuts block confounding, and clearly labeling added rows as `planned (unmeasured)` until executed), with 1-click apply and synchronized 1-click Undo across all VIFs and metrics.
+   - **Mid-Experiment Partial Run Repair & Honest Decision Explainer:** Mark any run as *spoiled/dropped* or shift it to an unplanned execution block. A plain-language **What changed / What you can still conclude** panel and live SVG confounding heatmap immediately explain which terms lost rank vs. which remain estimable with block-drift bias. One click switches into a **side-by-side Repair Comparison Table** (*Exact Re-run* vs *Composite-Score Rescue (Bounded Search)* vs *Targeted Foldover*) with an **honest trade-off callout** (explicitly stating when D-optimal ties Exact Re-run vs. when it improves D-efficiency or cuts block confounding, and clearly labeling added rows as `planned (unmeasured)` until executed), with 1-click apply and synchronized 1-click Undo across all VIFs and metrics.
    - **Fail-Closed Cross-Origin Protocol Identity:** Custom `UNREGISTERED` designs are explicitly refused before opening any consent card (never audited against another experiment's Protocol ID); Origin B returns `PROTOCOL_NOT_FOUND` on any unmatched ID.
    - **Strict Local `sly_data` Privacy Vault:** Proprietary factor names, units, and hypotheses stay strictly in browser memory; outbound cross-origin requests carry only anonymous coded factor labels (`A..G`), run IDs, and `<140`-char consent summaries.
    - **3-Agent Neuro-SAN Network (`fisherlab_bench`):** `bench_coordinator` (front-man + partner calls), `repair_analyst` (grounded math & repair actions), and `protocol_steward` (sole holder of the `irreversible` SHA-256 preregistration seal behind a DOM confirmation dialog).

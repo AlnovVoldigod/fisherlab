@@ -113,6 +113,48 @@ test("BenchStore preserves locked 5-column model when entire Block 2 (R05-R08) i
   assert.equal(prop.recommendedId, "exact_rerun");
 });
 
+test("Repair comparison uses one model for before and all projected columns when blocks change", () => {
+  const store = new BenchStore();
+  store.loadPreset("screening_73");
+  for (const runId of ["R02", "R09"]) store.markRunEvent({runId, status: "spoiled"});
+  for (const runId of ["R14", "R15"]) store.markRunEvent({runId, block: 2});
+  const p = store.proposeRepairs();
+  assert.equal(p.comparisonBasis.kind, "expanded");
+  assert.deepEqual(p.comparisonBasis.blocks, [1, 2]);
+  assert.equal(p.diagnosis.current.requiredRank, 8);
+  assert.equal(p.diagnosis.current.dEfficiency, 91.87);
+  assert.equal(p.comparisonBasis.current.requiredRank, 9);
+  assert.equal(p.comparisonBasis.current.dEfficiency, 80.56);
+  assert.match(p.honestTradeoff, /expanded 9-term model/i);
+  for (const option of p.strategies) {
+    assert.equal(option.dEfficiencyBefore, p.diagnosis.expandedBlockModel.dEfficiency);
+    assert.equal(option.maxVifBefore, p.diagnosis.expandedBlockModel.maxVif);
+  }
+  const lockedStore = new BenchStore();
+  assert.equal(lockedStore.proposeRepairs().comparisonBasis.kind, "locked");
+  const future = lockedStore.proposeRepairs({repairBlock: 3});
+  assert.equal(future.comparisonBasis.kind, "expanded");
+  assert.equal(future.comparisonBasis.current.requiredRank, 6);
+  assert.equal(future.comparisonBasis.current.fullRank, false);
+});
+
+test("Applying an unusable option or an empty recommendation leaves the bench and Undo unchanged", () => {
+  const store = new BenchStore();
+  store.loadPreset("polymer_res4");
+  for (const runId of ["R05","R06","R07","R08"]) store.markRunEvent({runId, status: "spoiled"});
+  const p = store.proposeRepairs();
+  assert.equal(p.strategies.find(s => s.id === "targeted_foldover").restoresFullRank, false);
+  const snap = () => ({ runs: structuredClone(store.runs), version: store.benchVersion, undo: store.undoStack.length });
+  const initial = snap();
+  assert.equal(store.applyRepair({strategyId: "targeted_foldover"}).ok, false);
+  assert.deepEqual(snap(), initial);
+  for (const runId of ["R01","R02","R03","R04"]) store.markRunEvent({runId, status: "spoiled"});
+  assert.equal(store.proposeRepairs().recommendedId, null);
+  const allLost = snap();
+  assert.equal(store.applyRepair().ok, false);
+  assert.deepEqual(snap(), allLost);
+});
+
 test("BenchStore clears Lab B replication state when switching protocols (Espresso -> FL-SCREEN-73)", async () => {
   const store = new BenchStore();
   const rep = await store.prepareReplicationSheet("lab-b-rev", "reversal");
