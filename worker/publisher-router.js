@@ -82,6 +82,65 @@ function buildOpenAiPayload({ content, toolCalls, model, stream }) {
   };
 }
 
+function canonicalizeArgs(raw) {
+  try {
+    const obj = typeof raw === "string" ? JSON.parse(raw || "{}") : (raw || {});
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      const sorted = {};
+      for (const k of Object.keys(obj).sort()) sorted[k] = obj[k];
+      return JSON.stringify(sorted);
+    }
+    return JSON.stringify(obj);
+  } catch {
+    return String(raw || "").trim();
+  }
+}
+
+function priorToolHistory(rawMessages = []) {
+  const seenSig = new Set();
+  const countByName = new Map();
+  for (const m of rawMessages) {
+    if (m?.role === "assistant" && Array.isArray(m.tool_calls)) {
+      for (const tc of m.tool_calls) {
+        const name = tc?.function?.name || tc?.name || "";
+        const args = canonicalizeArgs(tc?.function?.arguments ?? tc?.arguments ?? "{}");
+        if (name) {
+          seenSig.add(`${name}|${args}`);
+          countByName.set(name, (countByName.get(name) || 0) + 1);
+        }
+      }
+    }
+  }
+  return { seenSig, countByName };
+}
+
+function flattenForSynthesis(normalizedMessages = []) {
+  const out = [];
+  for (const m of normalizedMessages) {
+    if (m.role === "system") {
+      out.push({ role: "system", content: m.content });
+    } else if (m.role === "user") {
+      out.push({ role: "user", content: m.content });
+    } else if (m.role === "assistant") {
+      const calls = Array.isArray(m.tool_calls) && m.tool_calls.length
+        ? m.tool_calls.map((tc) => `${tc.function?.name || tc.name}(${tc.function?.arguments || "{}"})`).join(", ")
+        : "";
+      const text = [m.content, calls ? `[Called tools: ${calls}]` : ""].filter(Boolean).join("\n");
+      if (text) out.push({ role: "assistant", content: text });
+    } else if (m.role === "tool") {
+      out.push({
+        role: "user",
+        content: `[Grounded tool output from ${m.name || "tool"}]: ${m.content}`,
+      });
+    }
+  }
+  out.push({
+    role: "user",
+    content: "The grounded tool results above already answered this step. Reply concisely in plain Markdown citing the exact values from the tool outputs above. Do not invent facts and do not call any more tools.",
+  });
+  return out;
+}
+
 function normalizeMessages(rawMessages = []) {
   return rawMessages.map((m) => {
     const role = m?.role || "user";
@@ -163,25 +222,51 @@ export default {
     ipBuckets.set(bucketKey, count);
 
     try {
+      const normalized = normalizeMessages(body.messages);
       const aiInput = {
-        messages: normalizeMessages(body.messages),
+        messages: normalized,
         max_tokens: Math.min(Number(body.max_tokens || MAX_TOKENS), MAX_TOKENS),
       };
       if (Array.isArray(body.tools) && body.tools.length > 0) {
         aiInput.tools = body.tools;
       }
 
-      const aiRes = await env.AI.run(CF_MODEL, aiInput);
-      let content = "";
-      let toolCalls = [];
+      const extractResult = (res) => {
+        let c = "";
+        let tc = [];
+        if (res && Array.isArray(res.choices) && res.choices[0]?.message) {
+          c = res.choices[0].message.content || "";
+          tc = res.choices[0].message.tool_calls || [];
+        } else if (res && typeof res === "object") {
+          c = typeof res.response === "string" ? res.response : (res.response ? JSON.stringify(res.response) : "");
+          if (Array.isArray(res.tool_calls)) tc = res.tool_calls;
+        }
+        return { content: c, toolCalls: tc };
+      };
 
-      if (aiRes && Array.isArray(aiRes.choices) && aiRes.choices[0]?.message) {
-        content = aiRes.choices[0].message.content || "";
-        toolCalls = aiRes.choices[0].message.tool_calls || [];
-      } else if (aiRes && typeof aiRes === "object") {
-        content = typeof aiRes.response === "string" ? aiRes.response : (aiRes.response ? JSON.stringify(aiRes.response) : "");
-        if (Array.isArray(aiRes.tool_calls)) {
-          toolCalls = aiRes.tool_calls;
+      const aiRes = await env.AI.run(CF_MODEL, aiInput);
+      let { content, toolCalls } = extractResult(aiRes);
+
+      // Guard against Workers AI Llama 3.3 repeating already-executed tool calls
+      // after receiving a role:"tool" result: synthesize the final answer directly from grounded tool outputs.
+      if (Array.isArray(toolCalls) && toolCalls.length > 0) {
+        const { seenSig, countByName } = priorToolHistory(body.messages);
+        const SINGLE_CALL_PARTNERS = new Set(["protocol_registry", "trial_desk"]);
+        const isLoop = toolCalls.every((tc) => {
+          const name = tc?.function?.name || tc?.name || "";
+          const args = canonicalizeArgs(tc?.function?.arguments ?? tc?.arguments ?? "{}");
+          return seenSig.has(`${name}|${args}`)
+            || (SINGLE_CALL_PARTNERS.has(name) && (countByName.get(name) || 0) >= 1)
+            || (countByName.get(name) || 0) >= 3;
+        });
+        if (isLoop) {
+          const synthRes = await env.AI.run(CF_MODEL, {
+            messages: flattenForSynthesis(normalized),
+            max_tokens: Math.min(Number(body.max_tokens || MAX_TOKENS), MAX_TOKENS),
+          });
+          const synth = extractResult(synthRes);
+          content = synth.content || content;
+          toolCalls = [];
         }
       }
 
