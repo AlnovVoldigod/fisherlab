@@ -6,6 +6,7 @@
 // - Normalizes IPv6 to /64 prefixes, clears daily buckets on UTC rollover, caps Map size <= 4096,
 //   integrates optional Cloudflare Rate Limiting binding (env.CHAT_RATE_LIMITER), and charges synthesis calls.
 // - Encapsulates untrusted tool outputs inside <untrusted_tool_output> XML data boundaries during synthesis.
+// - Turns numeric text in model tool calls into numbers only where that tool's own schema accepts a number and no string.
 
 export const CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const MAX_TOKENS = 768;
@@ -16,6 +17,9 @@ export const MAX_TOOLS = 16;
 export const MAX_TOOL_SCHEMA_CHARS = 4096;
 export const DAILY_LIMIT_PER_IP = 40;
 export const MAX_IP_BUCKETS = 4096;
+export const MAX_COERCION_DEPTH = 6;
+const MAX_NUMERIC_TEXT_CHARS = 64;
+const NUMERIC_TEXT_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 const ALLOWED_ROLES = new Set(["system", "user", "assistant", "tool"]);
 
@@ -316,6 +320,83 @@ export function validateChatPayload(body) {
   }
 
   return { ok: true };
+}
+
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+// The JSON types a schema accepts, or null when that is not stated plainly (then nothing is coerced).
+function acceptedTypes(schema) {
+  if (!isPlainObject(schema)) return null;
+  if (typeof schema.type === "string") return new Set([schema.type]);
+  if (Array.isArray(schema.type)) return new Set(schema.type);
+  if ((schema.anyOf === undefined) === (schema.oneOf === undefined)) return null;
+  const branches = schema.anyOf ?? schema.oneOf;
+  if (!Array.isArray(branches)) return null;
+  const all = new Set();
+  for (const branch of branches) {
+    // One level only: a nested union, $ref or untyped branch might accept a string.
+    if (!isPlainObject(branch) || branch.type === undefined) return null;
+    for (const type of [branch.type].flat()) all.add(type);
+  }
+  return all;
+}
+
+function coerceNumericText(text, types) {
+  if (types.has("string") || !(types.has("number") || types.has("integer"))) return text;
+  const trimmed = text.trim();
+  if (trimmed.length > MAX_NUMERIC_TEXT_CHARS || !NUMERIC_TEXT_RE.test(trimmed)) return text;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return text;
+  // Never round: "32.5", or an integer too large to hold exactly, stays text and fails closed in the browser.
+  if (!types.has("number") && !Number.isSafeInteger(n)) return text;
+  return n;
+}
+
+// Returns the same reference when nothing changed, so untouched arguments keep their original text.
+function coerceValue(value, schema, depth) {
+  if (depth > MAX_COERCION_DEPTH) return value;
+  const types = acceptedTypes(schema);
+  if (!types) return value;
+  if (typeof value === "string") return coerceNumericText(value, types);
+  if (Array.isArray(value)) {
+    if (!types.has("array")) return value;
+    const items = value.map((v) => coerceValue(v, schema.items, depth + 1));
+    return items.some((v, i) => v !== value[i]) ? items : value;
+  }
+  if (isPlainObject(value) && types.has("object") && isPlainObject(schema.properties)) {
+    let changed = false;
+    const entries = Object.entries(value).map(([key, v]) => {
+      const next = Object.hasOwn(schema.properties, key) ? coerceValue(v, schema.properties[key], depth + 1) : v;
+      if (next !== v) changed = true;
+      return [key, next];
+    });
+    return changed ? Object.fromEntries(entries) : value;
+  }
+  return value;
+}
+
+// Llama 3.3 often writes numbers as text ("39"), which the browser runtime rightly refuses. Values are
+// changed only where the request's own validated tool schema calls for a number; the browser still
+// validates every argument, so anything left alone here fails closed there.
+export function coerceToolCallArguments(toolCalls, tools) {
+  if (!Array.isArray(toolCalls) || !Array.isArray(tools)) return toolCalls;
+  return toolCalls.map((tc) => {
+    const name = tc?.function?.name || tc?.name;
+    const schema = name ? tools.find((t) => t?.function?.name === name)?.function?.parameters : undefined;
+    const raw = tc?.function?.arguments ?? tc?.arguments;
+    if (!schema || raw === undefined || raw === null) return tc;
+    let args = raw;
+    if (typeof raw === "string") {
+      try { args = JSON.parse(raw); } catch { return tc; }
+    }
+    if (!isPlainObject(args)) return tc;
+    const next = coerceValue(args, schema, 0);
+    if (next === args) return tc;
+    const out = typeof raw === "string" ? JSON.stringify(next) : next;
+    return (tc.function?.arguments ?? null) !== null
+      ? { ...tc, function: { ...tc.function, arguments: out } }
+      : { ...tc, arguments: out };
+  });
 }
 
 function buildOpenAiPayload({ content, toolCalls, model, stream }) {
@@ -630,6 +711,7 @@ export default {
 
         const aiRes = await env.AI.run(CF_MODEL, aiInput);
         ({ content, toolCalls } = extractResult(aiRes));
+        toolCalls = coerceToolCallArguments(toolCalls, body.tools);
 
         // Loop breaker ONLY runs when the turn legitimately ends on a fresh role:"tool" result
         // (never on a user prompt stuffed with synthetic tool history), and charges +1 quota unit.

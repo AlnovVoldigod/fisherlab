@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import routerWorker, {
   DAILY_LIMIT_PER_IP,
   MAX_BODY_BYTES,
+  MAX_COERCION_DEPTH,
   MAX_IP_BUCKETS,
   MAX_MESSAGES,
   MAX_TOOLS,
@@ -22,6 +23,7 @@ import routerWorker, {
   consumeDailyIpQuota,
   validateChatPayload,
   flattenForSynthesis,
+  coerceToolCallArguments,
 } from "../worker/publisher-router.js";
 
 import { compressDirectoryToZip, expandZipToDirectory } from "../scripts/package_repro.mjs";
@@ -29,6 +31,9 @@ import { normalizeConfiguredBaseUrl, escapeHtmlAttr } from "../scripts/configure
 import { verifyRuntimeIntegrity } from "../scripts/verify_runtime_integrity.mjs";
 import { sanitizeStoredLockedProtocol, RegistryStore } from "../sites/protocol-registry/js/registry-store.js";
 import { BenchStore } from "../sites/fisherlab-bench/js/bench-store.js";
+import { validateData } from "../sites/fisherlab-bench/runtime/actions.js";
+import { registerActions as registerBenchActions } from "../sites/fisherlab-bench/site-actions.js";
+import { registerActions as registerRegistryActions } from "../sites/protocol-registry/site-actions.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -623,4 +628,176 @@ test("SEC-09: verifyRuntimeIntegrity validates all 39 vendored runtime files acr
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+// ============================================================================
+// Router: schema-driven numeric coercion of model tool-call arguments
+// ============================================================================
+const toolDef = (name, parameters) => ({ type: "function", function: { name, parameters } });
+const objectSchema = (properties, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, properties, required });
+
+// Coerces through both argument shapes Workers AI returns (object, JSON string), checks they agree, returns the arguments.
+function coerceArgs(args, parameters, name = "website_best_score") {
+  const before = JSON.stringify(args);
+  const tools = [toolDef(name, parameters)];
+  const [flat] = coerceToolCallArguments([{ name, arguments: args }], tools);
+  const [nested] = coerceToolCallArguments([{ id: "c1", type: "function", function: { name, arguments: before } }], tools);
+  assert.equal(nested.id, "c1");
+  assert.equal(typeof nested.function.arguments, "string");
+  assert.deepEqual(JSON.parse(nested.function.arguments), JSON.parse(JSON.stringify(flat.arguments)));
+  assert.equal(JSON.stringify(args), before, "Input arguments must not be mutated");
+  return flat.arguments;
+}
+
+// Public schemas of the declared peer Out of How Many? Trial Desk, as sent to the live router on 2026-12-22.
+const BEST_SCORE_SCHEMA = objectSchema({
+  best_correct: { type: "integer", minimum: 0, maximum: 1000000 },
+  average_correct: { type: "number", minimum: 0, maximum: 1000000 },
+  questions: { type: "integer", minimum: 1, maximum: 1000000 },
+  tries: { type: "integer", minimum: 1, maximum: 1000000 },
+});
+const EXPLAIN_GATE_SCHEMA = objectSchema({ gate: { type: "integer", minimum: 1, maximum: 9 } });
+
+test("Router coercion: numeric text becomes a number where the schema asks for one, for object and JSON-string arguments", () => {
+  const schema = objectSchema({ i: { type: "integer" }, n: { type: "number" } });
+  assert.deepEqual(coerceArgs({ i: "39", n: "32.5" }, schema), { i: 39, n: 32.5 });
+  assert.deepEqual(coerceArgs({ i: " -7 ", n: "+.5e1" }, schema), { i: -7, n: 5 });
+  assert.deepEqual(coerceArgs({ i: 39, n: "4." }, schema), { i: 39, n: 4 });
+  for (const v of [{ type: ["integer", "null"] }, { anyOf: [{ type: "integer" }, { type: "null" }] }, { oneOf: [{ type: "number" }, { type: ["boolean", "null"] }] }]) {
+    assert.deepEqual(coerceArgs({ v: "12" }, objectSchema({ v })), { v: 12 }, JSON.stringify(v));
+  }
+});
+
+test("Router coercion: recurses through nested objects and array items, and stops at the depth cap", () => {
+  const schema = objectSchema({
+    blocks: { type: "array", items: { type: "integer" } },
+    runs: { type: "array", items: objectSchema({ runId: { type: "string" }, actualBlock: { type: "integer" } }) },
+    outer: objectSchema({ inner: objectSchema({ y: { type: "number" } }) }),
+  });
+  assert.deepEqual(
+    coerceArgs({ blocks: ["1", 2, "x"], runs: [{ runId: "03", actualBlock: "2" }], outer: { inner: { y: "-1.25" } } }, schema),
+    { blocks: [1, 2, "x"], runs: [{ runId: "03", actualBlock: 2 }], outer: { inner: { y: -1.25 } } },
+  );
+
+  // The arguments object is depth 0, so a value under N property names sits at depth N.
+  const nest = (levels, leaf, wrap) => Array.from({ length: levels }).reduce((acc) => wrap(acc), leaf);
+  const at = (levels) => coerceArgs(nest(levels, "5", (v) => ({ k: v })), nest(levels, { type: "integer" }, (s) => objectSchema({ k: s })));
+  assert.equal(MAX_COERCION_DEPTH, 6);
+  assert.deepEqual(at(MAX_COERCION_DEPTH), nest(MAX_COERCION_DEPTH, 5, (v) => ({ k: v })));
+  assert.deepEqual(at(MAX_COERCION_DEPTH + 1), nest(MAX_COERCION_DEPTH + 1, "5", (v) => ({ k: v })));
+});
+
+test("Router coercion: leaves every ambiguous, non-numeric or string-typed value untouched so the browser still fails closed", () => {
+  const untouched = (value, schema) => {
+    const args = { v: value };
+    assert.equal(coerceArgs(args, objectSchema({ v: schema })), args, `${JSON.stringify(value)} with ${JSON.stringify(schema)}`);
+  };
+  for (const schema of [
+    { type: "string" }, { type: ["string", "number"] }, { type: "boolean" }, {}, { $ref: "#/x" }, { enum: ["39"] },
+    { anyOf: [{ type: "number" }, { type: "string" }] }, { oneOf: [{ type: "integer" }, { $ref: "#/x" }] },
+    { anyOf: [{ type: "number" }, { anyOf: [{ type: "string" }] }] }, { anyOf: [{ type: "number" }], oneOf: [{ type: "string" }] },
+  ]) untouched("39", schema);
+  for (const type of ["integer", "number"]) {
+    for (const value of ["", "   ", "NaN", "Infinity", "-Infinity", "0x10", "1e999", "1,000", "39 items", "--1", ".", "true", "null", "1".repeat(65), true, false, null, ["39"], { n: "39" }, 39]) {
+      untouched(value, { type });
+    }
+  }
+  untouched("32.5", { type: "integer" });
+  untouched("9007199254740993", { type: "integer" }); // would silently become ...992
+});
+
+test("Router coercion: unknown tools, undeclared fields, malformed JSON and unsafe keys are left untouched", () => {
+  const tools = [toolDef("website_best_score", BEST_SCORE_SCHEMA)];
+  const same = (tc, defs = tools) => assert.deepEqual(coerceToolCallArguments([tc], defs), [tc]);
+  same({ name: "website_check_trials", arguments: { best_correct: "39" } });
+  same({ name: "toString", arguments: { best_correct: "39" } });
+  same({ name: "website_best_score", arguments: { undeclared: "39" } });
+  for (const raw of ['{"best_correct":"39"', "", "null", '"39"', '["39"]', '{ "best_correct": 39 }']) {
+    same({ function: { name: "website_best_score", arguments: raw } });
+  }
+  same({ name: "website_best_score" });
+  same({ name: "website_best_score", arguments: { best_correct: "39" } }, [{ type: "function", function: { name: "website_best_score" } }]);
+  assert.deepEqual(coerceToolCallArguments([null], tools), [null]);
+  assert.equal(coerceToolCallArguments(undefined, tools), undefined);
+  const noTools = [{ name: "website_best_score", arguments: { best_correct: "39" } }];
+  assert.equal(coerceToolCallArguments(noTools, undefined), noTools);
+
+  // "__proto__" stays an ordinary own key, so the browser's unexpected-key check still sees and refuses it.
+  const [out] = coerceToolCallArguments([{ name: "website_best_score", arguments: '{"best_correct":"39","__proto__":{"tries":"1"}}' }], tools);
+  assert.equal(out.arguments, '{"best_correct":39,"__proto__":{"tries":"1"}}');
+  assert.throws(() => validateData(BEST_SCORE_SCHEMA, JSON.parse(out.arguments)), /Missing|Unexpected/);
+});
+
+test("Router coercion: replay of the captured live trial_desk arguments now passes the browser validator", () => {
+  const captured = [
+    [BEST_SCORE_SCHEMA, "website_best_score", '{"average_correct": "32.5", "best_correct": "39", "questions": "50", "tries": "12"}', { average_correct: 32.5, best_correct: 39, questions: 50, tries: 12 }],
+    [BEST_SCORE_SCHEMA, "website_best_score", '{"average_correct": "32", "best_correct": "39", "questions": "50", "tries": "12"}', { average_correct: 32, best_correct: 39, questions: 50, tries: 12 }],
+    [BEST_SCORE_SCHEMA, "website_best_score", '{"best_correct": "39", "average_correct": "32", "questions": "50", "tries": "12"}', { best_correct: 39, average_correct: 32, questions: 50, tries: 12 }],
+    [EXPLAIN_GATE_SCHEMA, "website_explain_gate", '{"gate": "5"}', { gate: 5 }],
+  ];
+  for (const [schema, name, raw, expected] of captured) {
+    assert.throws(() => validateData(schema, JSON.parse(raw)), /Invalid arguments\./, "The captured arguments must reproduce the live refusal");
+    const fixed = coerceArgs(JSON.parse(raw), schema, name);
+    assert.deepEqual(fixed, expected);
+    assert.doesNotThrow(() => validateData(schema, fixed));
+  }
+  // Coercion does not bypass the browser's own range check.
+  assert.throws(() => validateData(EXPLAIN_GATE_SCHEMA, coerceArgs({ gate: "10" }, EXPLAIN_GATE_SCHEMA)), /Invalid arguments\.gate/);
+});
+
+test("Router coercion: every FisherLab action with numeric fields accepts numeric text after coercion", () => {
+  const schemas = new Map();
+  for (const register of [registerBenchActions, registerRegistryActions]) register({ register: (a) => schemas.set(a.name, a.inputSchema) });
+  const cases = {
+    create_design: { factors: "4", fractionPower: "1", blocks: "2", seed: "2027" },
+    mark_run_event: { runId: "R03", status: "completed", block: "2", y: "-81.4", offTargetFactor: "A", offTargetValue: "0.6" },
+    propose_repairs: { repairBlock: "2", availableBlocks: ["2", "3"] },
+    seal_preregistration: { protocolId: "FL-TEST-01", publicTitle: "2027", expectedVersion: "3" },
+    audit_execution: { protocolId: "FL-COFFEE-2026", droppedRunIds: ["03"], shiftedRuns: [{ runId: "07", actualBlock: "2" }] },
+    compare_replication: { protocolId: "FL-COFFEE-2026", replicationEffects: [{ term: "A", effect: "1.5e0" }] },
+    lock_protocol: { proposalSlug: "FL-DEMO-01", title: "2027 study", factors: "3", fractionPower: "0", blocks: "1", seed: "42", expectedVersion: "1" },
+  };
+  const hasNumber = (s) => ["integer", "number"].includes(s?.type) || (s?.items && hasNumber(s.items)) || Object.values(s?.properties || {}).some(hasNumber);
+  assert.deepEqual([...schemas].filter(([, s]) => hasNumber(s)).map(([n]) => n).sort(), Object.keys(cases).sort(), "Every action with a numeric field needs a case here");
+  for (const [name, args] of Object.entries(cases)) {
+    const schema = schemas.get(name);
+    assert.throws(() => validateData(schema, args), /Invalid arguments/, name);
+    assert.doesNotThrow(() => validateData(schema, coerceArgs(args, schema, `website_${name}`)), name);
+  }
+  // String fields that look numeric keep their exact text.
+  assert.equal(coerceArgs(cases.create_design, schemas.get("create_design")).seed, "2027");
+  assert.equal(coerceArgs(cases.audit_execution, schemas.get("audit_execution")).shiftedRuns[0].runId, "07");
+});
+
+test("Router coercion: the chat endpoint returns numbers in both response modes, sends the model unchanged input, and keeps the loop breaker", async () => {
+  resetRateLimitStateForTests();
+  const inputs = [];
+  const call = { name: "website_best_score", arguments: { average_correct: "32.5", best_correct: "39.0", questions: "50", tries: "12" } };
+  const env = { AI: { run: async (_model, input) => { inputs.push(input); return input.tools ? { response: "", tool_calls: [call] } : { response: "Synthesized." }; } } };
+  const tools = [toolDef("website_best_score", BEST_SCORE_SCHEMA)];
+  const post = async (body) => (await routerWorker.fetch(new Request("https://fisherlab-router.example/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://fisherlab-bench.pages.dev", "CF-Connecting-IP": "198.51.100.140" },
+    body: JSON.stringify(body),
+  }), env)).text();
+  const messages = [{ role: "user", content: "39/50, best of 12, average 32.5" }];
+  const expected = '{"average_correct":32.5,"best_correct":39,"questions":50,"tries":12}';
+
+  const plain = JSON.parse(await post({ messages, tools }));
+  assert.equal(plain.choices[0].message.tool_calls[0].function.arguments, expected);
+  assert.equal(plain.choices[0].finish_reason, "tool_calls");
+  const chunk = JSON.parse((await post({ messages, tools, stream: true })).split("\n")[0].slice("data: ".length));
+  assert.equal(chunk.choices[0].delta.tool_calls[0].function.arguments, expected);
+  assert.deepEqual(inputs[0].tools, tools);
+
+  // The same call repeated after an error is still caught as a loop: one tool call plus one synthesis.
+  inputs.length = 0;
+  const looped = JSON.parse(await post({ tools, messages: [
+    ...messages,
+    { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "website_best_score", arguments: expected } }] },
+    { role: "tool", tool_call_id: "c1", name: "website_best_score", content: "Error from tool 'website_best_score': unavailable." },
+  ] }));
+  assert.equal(inputs.length, 2);
+  assert.equal(looped.choices[0].message.content, "Synthesized.");
+  assert.equal(looped.choices[0].message.tool_calls, undefined);
 });
