@@ -4,7 +4,7 @@ This is an operator summary, not checker output. It does not announce a PASS for
 
 ## Changes after 091fb9c: not checked yet
 
-Source newer than `091fb9c` adds notes to the analysis panel and shows what the assistant changed. No official Stage 1 result exists for it until it is listed here.
+Source newer than `091fb9c` adds notes to the analysis panel and shows what the assistant changed. It also updates the unmodified reference runtime to upstream revision `a54a1e4`. No official Stage 1 result exists for it until it is listed here.
 
 ## Release 091fb9c: 2026-12-22 14:23 UTC / 22 December 21:23 WIB
 

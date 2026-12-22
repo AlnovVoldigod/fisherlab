@@ -127,7 +127,7 @@ export class AssistantMount {
         "Public Title": n.publicTitle,
         "Design": `${n.designFamily} (${n.plannedRunCount} planned runs, ${n.blocks} block(s))`,
         "Defining Relation": n.definingRelation,
-        "Privacy Boundary": "Coded factor matrix (A..G) only — private local sly_data labels stay in browser.",
+        "Privacy Boundary": "Coded factor matrix (A..G) only — private factor names stay in this browser.",
       };
     }
     return {};
