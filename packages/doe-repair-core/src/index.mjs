@@ -13,6 +13,7 @@ export {
   regIncompleteBeta,
   fTestPValue,
   tTestTwoSidedPValue,
+  tCriticalTwoSided,
 } from "./linalg.mjs";
 
 export {
@@ -37,6 +38,7 @@ export {
 } from "./analysis.mjs";
 
 export {
+  comparePrecision,
   diagnoseRunSheet,
   proposeRepairStrategies,
   applyRepairStrategy,

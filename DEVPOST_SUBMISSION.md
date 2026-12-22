@@ -1,31 +1,65 @@
-# FisherLab: Recover a Broken Experiment
-**Working submission draft. Do not submit until the public demo video, website screenshot, and tested release match.**
+# FisherLab: repair a broken experiment
 
-## Short description
+**Draft. Submit only after the new release is deployed, the official checker passes on it, and the video and screenshot show that release.**
 
-When experimental runs go missing, FisherLab shows which effects you can still estimate and compares what each proposed repair costs. A second agentic site checks the deviations against the original coded plan without needing measurements or private factor names.
+## Tagline
 
-## The decision we demo
+When runs in an experiment fail, FisherLab shows what you can still learn, what each repair really buys, and lets a second site check the run sheet against the plan.
 
-A synthetic four-factor Polymer experiment loses every run in Block 2. FisherLab keeps the original model instead of deleting the missing block column: locked rank drops from **6/6 to 3/6**. A **three-run** plan regains full rank at **90.71% projected D-efficiency**; an exact **four-run** rerun reaches **100%**. A foldover does not resolve the deficiency in this case. The three-run plan is useful when print time is limited, and the four-run repeat remains a valid option. Every added row is labeled planned and unmeasured.
+## What it does
 
-## Why two agentic websites?
+A 3D-print strength test needs eight prints to separate six model terms. One batch fails and four prints are lost. Only **3 of 6** terms can still be estimated.
 
-- **Bench** prepares designs, explains lost estimability, and compares exact reruns, bounded composite search, and foldover using deterministic browser computation.
-- **Protocol Registry** exposes a read-only audit on another origin. After the visitor approves the request, the Registry checks the coded run IDs and deviations against the original protocol and reports run compliance separately from model rank. The demonstrated zero-key audit works without a model request.
-- The sites publish agent manifests, runnable networks, and grounded actions. An assistant can use these capabilities, but model text does not decide the numerical result. The reproducible core is Apache-2.0 and runs without npm dependencies.
+FisherLab compares ways back, on the original model:
 
-## What is verified
+| Repair | Terms | Information kept | 95% intervals |
+|---|---|---|---|
+| +3 best runs found by search | 6 of 6 | 79.4% | 3.6 times as wide as planned |
+| +4, repeat the lost runs | 6 of 6 | 100% | same as planned |
 
-- **Observed public r2771829:** official Stage 1 **P1–P6 PASS** on both public origins (22 December 2026 WIB). The benchmark harness has **28 labeled cases**. The browser checks and unit tests overlap with that harness; we report them separately.
-- The later candidate adds scoped multi-block repair, separates scheduled design from measured responses, and recomputes Lab B directions after Original edits. Zero/near-zero estimates are inconclusive, not sign matches. A fresh Stage 1 run is required before claiming that result for a later release.
-- The examples are synthetic. Projected rank and D-efficiency are not measurements. The Registry uses seeded and browser-local storage, not an institutional write-once service. The bounded repair search does not promise a global optimum. The human pilot has not yet been run.
+The usual per-run score (D-efficiency) rates the three-run plan at 90.71%, which looks almost as good. It is not: one spare run is left to estimate noise. FisherLab shows both numbers and suggests the fourth print.
 
-## Links and required assets
+Then a **second website** checks the run sheet. After you approve, the Bench sends coded rows (run ID, block, coded settings, status) and the plan's SHA-256. The Registry works out by itself which runs are missing, moved, off target or not measured. It never sees measurements, factor names or notes.
 
-- Site: [FisherLab Bench](https://fisherlab-bench.pages.dev/)
-- Second origin: [Protocol Registry](https://fisherlab-registry.pages.dev/)
-- Source, tests, and reproducibility ZIP: [FisherLab /code/](https://fisherlab-bench.pages.dev/code/)
-- **Required:** Insert public YouTube URL after the entrant records their own narration over a real browser walkthrough, under two minutes.
-- **Required:** Attach at least one genuine screenshot of the demonstrated website; the Polymer comparison shot is the strongest.
-- **Optional:** Otari feedback only after actually trying it. Publisher-funded model verification is not Otari BYOK verification.
+You can also load a **real case**: four blocks of a 1933 potato trial published by F. Yates, with 7 of 32 plots missing.
+
+## Why it needs agents and two sites
+
+- Ask in plain words: "I lost R03 and moved R07. What now?" Three agents record the event, run the calculation and explain the result. The page does the maths; the model never invents a number.
+- The Bench and the Registry are separate agentic websites with their own networks. Each can be called by other agent sites through read-only actions, with the visitor's consent. Any site can send its own two-level design to `propose_repairs`, or its own sealed plan to `audit_execution`.
+- The Bench also calls an independent community site, *Out of How Many?*, which estimates how often luck alone would produce a best result.
+
+## Who it is for
+
+Students, small labs and makers who run two-level factorial experiments without a JMP or Design-Expert licence, and reviewers who want to know whether the reported runs match the plan.
+
+## Security and privacy
+
+- Every cross-site request shows its content first and is sent only after approval. The audit is cancelled if the run sheet changes in between.
+- Factor names and notes never leave the browser. Measurements are not sent to the Registry. If you use the assistant for analysis, results that include measurements go to the model provider.
+- Text returned by other sites is treated as data, not instructions. The demo router accepts only this project's tools and origins and has per-visitor and shared limits. A visitor's own key goes only to their provider.
+- Strict Content Security Policy, Trusted Types, and no HTML injection in our code.
+
+## Which model answers
+
+Without a key: Llama 3.3 70B on Cloudflare Workers AI, paid for by us, with a daily limit. When it is used up, the chat says so and asks for your own key; everything on the page still works. With your own key: your provider, through AI model settings.
+
+## What we share
+
+`doe-repair-core`: the design, repair, analysis and audit code as a dependency-free Apache-2.0 library and command-line tool, with tests, at [/code/](https://fisherlab-bench.pages.dev/code/).
+
+## What it does not claim
+
+- JMP already documents [assessing the impact of lost runs](https://www.jmp.com/support/help/en/15.2/jmp/assessing-the-impact-of-lost-runs.shtml), and commercial and R tools cover far more designs. We did not find a free browser tool that agents can call and that lets a second site check the runs.
+- Run reports are self-declared and both sites are ours. The audit checks consistency, not honesty. Seal dates come from the visitor's device.
+- Except for the 1933 trial, the examples are synthetic. No user study has been completed yet. *(Replace with raw counts once the pilot has been run.)*
+
+## Links
+
+- Site to submit (Bench): https://fisherlab-bench.pages.dev/
+- Second site (Registry): https://fisherlab-registry.pages.dev/
+- Source, tests and evidence: https://fisherlab-bench.pages.dev/code/
+- Video: *add the public YouTube link*
+- Screenshot: *add one real screenshot of the repair comparison*
+
+Search terms: design of experiments, factorial experiment, missing runs, reproducibility, preregistration, open agentic web, multi-agent, Neuro SAN, consent, 3D printing.

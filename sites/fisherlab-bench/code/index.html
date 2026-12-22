@@ -49,17 +49,18 @@
     <section class="panel judge-evidence" id="judge" aria-labelledby="judge-title">
       <h1 id="judge-title">Four runs lost. What can the experiment still tell you?</h1>
       <p>FisherLab keeps the preregistered model fixed when runs go missing. Compare a recovery plan before spending another print run, then check the missing runs on a second site without sending factor names or outcomes.</p>
-      <p><a href="#stage1-afd5289">Official Stage 1 results for the current release afd5289</a></p>
+      <p><strong>This build has not been through the official checker yet.</strong> The Stage 1 results below belong to the older builds they name.</p>
+      <p><a href="#stage1-afd5289">Official Stage 1 results for release afd5289</a></p>
       <ol class="judge-steps">
-        <li>Open the <a href="../?preset=polymer_res4">synthetic Polymer example in Bench</a>. Click <strong>Simulate: Lose Entire Block 2</strong>. The locked model drops from <strong>6/6 to 3/6</strong>. The missing block is not silently removed from the model.</li>
-        <li>Click <strong>Switch to Repair Comparison Table</strong>. <strong>Composite +3</strong> regains 6/6 rank at a projected <strong>90.71% D-efficiency</strong>; <strong>Exact +4</strong> regains 6/6 at <strong>100%</strong>. More precision costs one more run in this example. Neither option is measured data.</li>
-        <li>With the damaged sheet active, choose <strong>Verify Live on Protocol Registry (Origin B, Zero-Key)</strong>. Review the consent card. The second site checks both missing runs and model estimability. No login, API key, or model request is needed on this path.</li>
+        <li>Open the <a href="../?preset=polymer_res4">3D-print example in Bench</a> and click <strong>Lose all of Block 2</strong>. Six estimable terms become <strong>3 of 6</strong>.</li>
+        <li>Click <strong>Compare repairs</strong>. <strong>+3 runs</strong> brings all six back but keeps 79.4% of the planned information, with 95% intervals <strong>3.62 times</strong> as wide as planned. <strong>+4 runs</strong> restores the plan. The per-run D-efficiency of 90.71% hides that difference.</li>
+        <li>Click <strong>Check on Protocol Registry</strong> and approve. The second site receives the coded rows and finds the missing runs itself. No login, API key or AI model is needed.</li>
       </ol>
       <p><a href="./files/JUDGE_HANDOFF.md">Full judge instructions and evidence notes</a> · <a href="./files/PILOT_PROTOCOL.md">Spreadsheet pilot protocol</a>. The repro ZIP includes the input CSVs and scorecard template. No pilot result has been measured.</p>
     </section>
 
     <section class="panel judge-evidence" aria-labelledby="stage1-afd5289">
-      <h2 id="stage1-afd5289">Official Stage 1: current release <code>afd5289</code></h2>
+      <h2 id="stage1-afd5289">Official Stage 1: release <code>afd5289</code></h2>
       <p><strong>P1, P2, P3, P4, P5 and P6: PASS on both sites (exit 0).</strong> No FAIL, WARN or rejected tool names. Checked on 22 December 2026, 19:44 WIB (12:44 UTC) with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">unmodified official checker, revision 59efd7299d35</a>, in Chrome 159 on Ubuntu WSL2.</p>
       <ul>
         <li><a href="https://b43b9edf.fisherlab-bench.pages.dev/">Immutable Bench tested (b43b9edf)</a>, commit <code>19037c0</code></li>
@@ -81,8 +82,8 @@
         <li>Publisher router: Worker version <code>d3f52074</code>, model <code>@cf/meta/llama-3.3-70b-instruct-fp8-fast</code></li>
       </ul>
       <p>P2 returned HTTP 200 on both sites; on Bench this was the checker’s second visit, because the first sent no model request. Otari BYOK was not tested. P3–P6 were scripted, not a human pilot.</p>
-      <p>Partner checks: Bench to <code>trial_desk</code>, Bench to Registry, and Registry to Bench all returned OK (exit 0). No real chat turn through <code>trial_desk</code> had been run at that point; see <a href="#stage1-afd5289">the current release</a>.</p>
-      <p><strong>These results cover commit <code>e898cdc</code> (Bench <code>82cf340b</code>, Registry <code>d73a4c38</code>).</strong> The documentation-only Bench update that followed, <code>b43b9edf</code>, is covered by the current release.</p>
+      <p>Partner checks: Bench to <code>trial_desk</code>, Bench to Registry, and Registry to Bench all returned OK (exit 0). No real chat turn through <code>trial_desk</code> had been run at that point; see <a href="#stage1-afd5289">release afd5289</a>.</p>
+      <p><strong>These results cover commit <code>e898cdc</code> (Bench <code>82cf340b</code>, Registry <code>d73a4c38</code>).</strong> The documentation-only Bench update that followed, <code>b43b9edf</code>, is covered by release afd5289.</p>
       <p><a href="./files/CHECKER_EVIDENCE.md">Read the full summary, partner warnings, deployment IDs, and prior Stage 1 records</a>.</p>
     </section>
 
@@ -94,14 +95,14 @@
         <li><a href="https://9d39d782.fisherlab-registry.pages.dev/">Immutable Registry tested (9d39d782)</a></li>
       </ul>
       <p>P2 used the existing publisher route once per site (HTTP 200). Otari BYOK was not tested. P3–P6 were scripted, not a human pilot.</p>
-      <p><strong>These results cover build <code>042b159</code> only.</strong> The code has changed since then: security hardening in both sites and the publisher router, corrections to the statistics core, and interface updates. The vendored Open Agentic Web runtime files are unchanged. Newer versions were checked separately; see <a href="#stage1-afd5289">the current release</a>.</p>
+      <p><strong>These results cover build <code>042b159</code> only.</strong> The code has changed since then: security hardening in both sites and the publisher router, corrections to the statistics core, and interface updates. The vendored Open Agentic Web runtime files are unchanged. Newer versions were checked separately; see <a href="#stage1-afd5289">release afd5289</a>.</p>
       <p><a href="./files/CHECKER_EVIDENCE.md">Read the redacted summary, full deployment IDs, and prior Stage 1 records</a>.</p>
     </section>
 
     <section class="panel">
       <h2>Public Source, Repro ZIP &amp; Browser Checks</h2>
       <p>
-        Every mathematical module powering <strong>FisherLab Bench</strong> and <strong>FisherLab Protocol Registry</strong> is served directly below as readable ES modules under the <a href="./files/LICENSE.txt">Apache-2.0 License</a> (zero npm dependencies, zero login required). Note: browser checks, unit tests, and the 28-case labeled harness overlap in coverage and should not be summed.
+        Every mathematical module powering <strong>FisherLab Bench</strong> and <strong>FisherLab Protocol Registry</strong> is served directly below as readable ES modules under the <a href="./files/LICENSE.txt">Apache-2.0 License</a> (zero npm dependencies, zero login required). Note: browser checks, unit tests, and the 34-case labeled harness overlap in coverage and should not be summed.
       </p>
       <div class="toolbar-actions" style="margin-top: 12px;">
         <button type="button" id="btn-run-live-checks" class="primary-btn">Run All 12 Core &amp; Regression Checks Live (Q1–Q4 + Edge Cases)</button>
@@ -111,7 +112,7 @@
         <a class="ghost-btn" href="./files/PILOT_PROTOCOL.md" style="text-decoration:none;">PILOT_PROTOCOL.md</a>
         <a class="ghost-btn" href="./files/LICENSE.txt" style="text-decoration:none;">Apache-2.0 LICENSE</a>
       </div>
-      <pre id="live-check-output" class="live-out" aria-live="polite">Click "Run All 12 Core &amp; Regression Checks Live (Q1–Q4 + Edge Cases)" to execute all 4 doe-paper textbook benchmarks (Q1–Q4) plus 8 locked-model, 4-block, dominance, and tamper checks directly in your browser from ../js/core/index.mjs.</pre>
+      <pre id="live-check-output" class="live-out" aria-live="polite">Click "Run All 12 Core &amp; Regression Checks Live (Q1–Q4 + Edge Cases)" to execute doe-paper Q1–Q4 (of 10) plus 8 locked-model, 4-block, dominance, and tamper checks directly in your browser from ../js/core/index.mjs.</pre>
     </section>
 
     <section class="panel">
@@ -165,11 +166,11 @@
         </div>
         <div class="file-card">
           <a href="./files/core.test.mjs">test/core.test.mjs</a>
-          <p>Unit test fixtures reproducing all 4 queries from <code>cognizant-ai-labs/doe-paper</code> plus Round-3 edge-case regressions.</p>
+          <p>Unit test fixtures reproducing Q1 to Q4 of the 10 queries in <code>cognizant-ai-labs/doe-paper</code> plus Round-3 edge-case regressions.</p>
         </div>
         <div class="file-card">
           <a href="./files/eval_benchmarks.mjs">scripts/eval_benchmarks.mjs</a>
-          <p>Readable harness; download the ZIP to run it. Reproducible 28-case labeled benchmark (textbook, audit TPR/FPR, fail-closed unregistered, empty-block, unplanned B3, 4-block dominance).</p>
+          <p>Readable harness; download the ZIP to run it. Reproducible 34-case labeled benchmark (textbook, audit TPR/FPR, fail-closed unregistered, empty-block, unplanned B3, 4-block dominance).</p>
         </div>
         <div class="file-card">
           <a href="./files/EVALUATION.md">EVALUATION.md</a>
@@ -185,7 +186,7 @@
     <section class="panel">
       <h2>Reproduce Locally From the Repro ZIP (Node 22+, Zero Dependencies)</h2>
       <pre class="live-out">unzip fisherlab-repro-kit.zip -d fisherlab-repro && cd fisherlab-repro
-node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
+node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/fisherlab-bench/tests/audit-honesty.test.mjs sites/protocol-registry/tests/registry.test.mjs
 node scripts/eval_benchmarks.mjs
 node scripts/prepare_judge_pilot.mjs --check</pre>
     </section>

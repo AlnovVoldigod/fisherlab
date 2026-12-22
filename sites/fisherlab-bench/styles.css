@@ -568,3 +568,65 @@ a.ghost-btn, a.primary-btn, a.secondary-btn { display: inline-flex; align-items:
   .bridge-cta-row .primary-btn, .compact-form > button { width: 100%; }
   :where(.builder-drawer, .damage-banner, .repair-scope, .eval-drawer) summary { padding-block: 12px; }
 }
+
+/* Metric cards: a plain answer first, the technical figure underneath. */
+.kpi-label { font-weight: 600; font-size: .82rem; color: #3b4f62; }
+.kpi-val { display: block; font: 750 1.55rem/1.2 var(--sans); letter-spacing: -.02em; }
+.kpi-note { display: block; margin-top: .3rem; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+.kpi-card:has(.kpi-val.ok) { border-top-color: var(--emerald); }
+.kpi-card:has(.kpi-val.warn) { border-top-color: #d97706; }
+.kpi-card:has(.kpi-val.bad) { border-top-color: var(--crimson); }
+.preset-source {
+  margin: 12px 0 0; padding: .75rem .95rem; border-left: 4px solid var(--emerald);
+  background: var(--emerald-bg); color: #164e3b; font-size: .87rem; max-width: 95ch;
+}
+
+/* Repair choices: the suggested one is marked by its frame as well as its label. */
+.repair-option.is-recommended { border: 2px solid var(--cobalt); background: #fff; padding: 11px; }
+.repair-option.is-recommended .option-label { color: var(--cobalt-dark); }
+.repair-option h4 { font-size: 1.02rem; line-height: 1.3; }
+.repair-option .option-label { letter-spacing: 0; font: 700 .8rem/1.4 var(--sans); }
+.repair-option .option-metric { font: 750 1.5rem/1.15 var(--sans); letter-spacing: -.02em; }
+.option-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .32rem .75rem; margin: 0; font-size: .86rem; }
+.option-facts dt { color: var(--muted); }
+.option-facts dd { margin: 0; font-weight: 650; text-align: right; }
+.option-facts dd.bad { color: var(--crimson); }
+
+.panel-head.stacked { display: block; }
+.panel-head.stacked .hint { display: block; margin-top: .35rem; }
+.panel h2 { font-size: 1.25rem; line-height: 1.25; color: var(--navy-deep); }
+.hint { font-size: .82rem; line-height: 1.45; }
+.bridge-result { font: 500 .88rem/1.55 var(--sans); }
+.bridge-result::first-line { font-weight: 750; }
+
+/* Deeper tools stay one click away and do not push the main path down. */
+.lab-drawer { padding: 0; }
+.lab-drawer > summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem;
+  padding: 16px 20px; cursor: pointer; list-style-position: inside; border-radius: 12px;
+}
+.lab-drawer > summary::before { content: "+"; width: 1ch; font: 700 1.1rem var(--mono); color: var(--cobalt); }
+.lab-drawer[open] > summary::before { content: "\2212"; }
+.lab-drawer > summary::-webkit-details-marker { display: none; }
+.lab-drawer > summary:hover { background: #f3f7fb; }
+.drawer-title { font-weight: 700; font-size: 1.05rem; color: var(--navy-deep); }
+.lab-drawer > .analysis-grid, .lab-drawer > .drawer-section { padding: 4px 20px 20px; }
+.drawer-section { min-width: 0; }
+.drawer-section > h2 { margin-bottom: .6rem; }
+.lab-drawer .eval-panel { padding-block: 4px 12px; }
+#tools-heading + .hint { max-width: 80ch; margin: 0 0 10px; }
+:where(#assistant, #audit) { scroll-margin-top: 12px; }
+.assistant-note { max-width: 90ch; margin: .5rem 0; }
+@media (max-width: 760px) {
+  .lab-drawer > summary { padding: 14px 16px; }
+  .lab-drawer > .analysis-grid, .lab-drawer > .drawer-section { padding: 4px 16px 16px; }
+  .kpi-val { font-size: 1.25rem; }
+}
+
+/* The verdict line carries the colour; the explanation stays readable. */
+.bridge-ok, .bridge-alert, .bridge-stale { color: var(--ink); opacity: 1; }
+.bridge-ok::first-line { color: var(--emerald); }
+.bridge-alert::first-line { color: var(--crimson); }
+.bridge-stale::first-line { color: #78350f; }
+#repair-detail > summary, #repair-scope-details > summary { font-weight: 650; color: var(--navy); padding: .35rem 0; }
+.toolbar-actions { align-items: center; }

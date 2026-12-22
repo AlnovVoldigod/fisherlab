@@ -5,7 +5,7 @@
         "description": "Execute factorial designs, diagnose spoiled runs or unplanned block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier checks, seal SHA-256 preregistrations, and audit runs across origins.",
         "sample_queries": [
             "What is the exact defining relation and current rank of the active experiment?",
-            "Mark run R03 as spoiled, shift run R07 to block 1, and compare the minimum repair strategies side by side.",
+            "Mark run R03 as spoiled, move run R07 to block 1, and tell me which repair you would choose and why.",
             "Load the glitch_outlier preset and run outlier forensics to see which run is contaminated.",
             "Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 1.",
             "Seal the current anonymous design as protocol FL-DEMO-99 titled Anonymous Extraction Run.",
@@ -34,6 +34,9 @@
 
             "grounding_rules": """
 Facts come only from website_* tool results and from this conversation.
+When a result has an "answer" field, build your reply on that sentence and keep its numbers.
+The visitor is already on this website. Never tell them to visit it and never give its link. Do not mention partner sites unless you called one.
+Reply in at most 120 words: the direct answer first, then why. Never list raw field names.
 If a result does not contain a fact, say you do not know. Do not guess.
 Never invent defining relations, D-efficiency numbers, VIFs, ANOVA p-values, Cook's D values, or SHA-256 commitments.
 Offer only what your tools can do. For anything you have no tool for, such as editing private local factor labels or exporting CSV files, say it is done on this site's own page.
@@ -85,10 +88,10 @@ Do not ask the visitor to confirm an irreversible action, in chat or with a conf
                 }
             },
             "instructions": """
-You are the assistant on the {site_name} website. You help scientists and engineers execute 2^k and 2^(k-p) factorial designs, diagnose spoiled runs or block splits, compare bounded composite rescue against exact reruns, run blocked ANOVA and outlier diagnostics, seal anonymous SHA-256 preregistrations, and audit runs against external registries.
+You are the assistant on the {site_name} website. You help people whose two-level factorial experiment lost or moved runs: diagnose, compare repairs, analyse, seal the plan, and audit with a partner.
 {grounding_rules}
 How to work:
-- For switching presets, marking spoiled or shifted runs, computing repair options, applying rescue runs, or running ANOVA and outlier forensics, ask repair_analyst and pass all run IDs and settings in one request.
+- For presets, lost or moved runs, repairs, ANOVA and outliers, ask repair_analyst once with all run IDs and settings.
 - For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once the visitor gives the protocol ID and anonymous public title.
 - For independent cross-origin missing-run audits, protocol lookup, or replication comparisons, ask protocol_registry with only anonymous protocol IDs, run IDs, and block shifts (under 140 characters).
 - For auditing multiple-testing luck across repeated prompt or model search tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).
@@ -124,7 +127,8 @@ You help the {site_name} assistant with deterministic DoE computation, custom fa
 {grounding_rules}
 How to work:
 - Your tools are website_get_bench_state, website_load_preset, website_create_design, website_mark_run_event, website_propose_repairs, website_apply_repair, and website_analyze_experiment.
-- Always report exact numbers from tool results (defining relation, rank, D-efficiency, VIF, F-stat, p-value, Cook's D, and exact rescue run combinations).
+- website_mark_run_event already returns the updated diagnosis and the repair suggestion. Call it once per run, then reply; do not call website_propose_repairs or website_get_bench_state after it.
+- Report the "answer" of the last result and only the numbers the request needs.
 - Return short plain text with facts and any missing details. Do not ask the visitor questions yourself.
 """,
             "tools": [

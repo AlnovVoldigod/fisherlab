@@ -320,10 +320,30 @@ export class RegistryStore {
     };
   }
 
+  /**
+   * Audits one report. The plan comes from the ledger, or from a sealed plan sent with the request
+   * (args.protocolEnvelopeJson) when the ledger does not hold that ID.
+   * args.requireReport refuses a call that reports nothing instead of assuming every run was done.
+   */
   async auditExecution(args = {}) {
     await this.ensureReady();
     const cleanId = String(args.protocolId ?? "").trim();
-    const proto = this.protocols.get(cleanId);
+    let proto = this.protocols.get(cleanId);
+    let planSource = "ledger";
+    if (args.protocolEnvelopeJson !== undefined) {
+      const refuse = (verdict, reason) => ({ ok: false, verdict, field: "protocolEnvelopeJson", reason });
+      let supplied = null;
+      try { supplied = await sanitizeStoredLockedProtocol(JSON.parse(String(args.protocolEnvelopeJson))); } catch { supplied = null; }
+      if (!supplied) return refuse("TAMPERED_PROTOCOL", "The supplied plan is malformed or does not match its own SHA-256. Nothing was audited.");
+      if (supplied.protocolId !== cleanId) return refuse("PROTOCOL_MISMATCH", `The supplied plan is ${supplied.protocolId}, not ${cleanId}. Nothing was audited.`);
+      if (proto && proto.commitmentSha256 !== supplied.commitmentSha256) {
+        return refuse("PROTOCOL_MISMATCH", `${cleanId} is already registered with a different commitment. Seal this plan under a new ID.`);
+      }
+      if (!proto) {
+        proto = supplied;
+        planSource = "supplied";
+      }
+    }
     if (!proto) {
       return {
         ok: false,
@@ -357,9 +377,44 @@ export class RegistryStore {
       return report;
     }
 
+    const hasRows = Array.isArray(args.reportedRuns);
+    if (args.requireReport && !hasRows && !Array.isArray(args.droppedRunIds) && !Array.isArray(args.shiftedRuns)) {
+      return {
+        ok: false,
+        verdict: "NO_RUN_REPORT",
+        field: "reportedRuns",
+        reason: `No run report was sent for ${cleanId}, so nothing was verified. Send reportedRuns, or state the exceptions in droppedRunIds and shiftedRuns (empty lists mean none).`,
+      };
+    }
+    // An unknown run ID (R3 for R03) must stop the audit: ignoring it would report a clean experiment.
+    const plannedIds = new Set(proto.plannedRuns.map((r) => r.runId));
+    const unknownIds = hasRows ? [] : [
+      ...(Array.isArray(args.droppedRunIds) ? args.droppedRunIds : []),
+      ...(Array.isArray(args.shiftedRuns) ? args.shiftedRuns.map((s) => s?.runId) : []),
+    ].map((id) => String(id ?? "").trim().toUpperCase()).filter((id) => !plannedIds.has(id));
+    if (unknownIds.length > 0) {
+      return {
+        ok: false,
+        verdict: "UNKNOWN_RUN_ID",
+        field: "droppedRunIds",
+        reason: `Unknown run ID(s) for ${cleanId}: ${unknownIds.slice(0, 8).join(", ")}. Nothing was audited. Use IDs exactly as planned: ${proto.plannedRuns.slice(0, 3).map((r) => r.runId).join(", ")} ... ${proto.plannedRuns.at(-1).runId}.`,
+      };
+    }
+
     let reportedRuns;
-    if (Array.isArray(args.reportedRuns) && args.reportedRuns.length > 0) {
-      reportedRuns = args.reportedRuns;
+    if (hasRows) {
+      const plannedById = new Map(proto.plannedRuns.map((r) => [r.runId, r]));
+      reportedRuns = args.reportedRuns.map((r) => {
+        const runId = String(r?.runId ?? "").trim().toUpperCase();
+        // Bridge callers send levels as a list in factorCodes order; a short list becomes a deviation.
+        const actualLevels = Array.isArray(r?.levels)
+          ? Object.fromEntries(proto.factorCodes.map((c, i) => [c, r.levels[i]]))
+          : r?.actualLevels;
+        return {
+          ...r, runId, actualLevels,
+          plannedLevels: plannedById.get(runId)?.plannedLevels ?? r?.plannedLevels ?? actualLevels,
+        };
+      });
     } else {
       const droppedSet = new Set(
         Array.isArray(args.droppedRunIds)
@@ -387,7 +442,18 @@ export class RegistryStore {
     }
 
     const { source: _ignore, ...envelope } = proto;
-    const report = await auditExecutionAgainstProtocol(envelope, reportedRuns);
+    const audited = await auditExecutionAgainstProtocol(envelope, reportedRuns);
+    const report = {
+      ...audited,
+      planSource,
+      reportBasis: hasRows ? "all_rows" : "declared_exceptions",
+      reportedRowCount: hasRows ? reportedRuns.length : null,
+    };
+    if (!hasRows) report.summary += " Based only on the exceptions stated in the request; every other run is assumed done as planned.";
+    if (planSource === "supplied") {
+      if (report.verdict === "VERIFIED_COMPLETE") report.verdict = "CONSISTENT_WITH_SUPPLIED_PLAN";
+      report.summary += " This plan is not in the Registry ledger: it came with the request. Its hash shows the plan and seal match, not when it was sealed.";
+    }
     this.lastAudit = report;
     return report;
   }

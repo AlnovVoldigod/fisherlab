@@ -3,7 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FisherLab Protocol Registry — Independent Preregistration &amp; Missing-Run Auditor</title>
+  <title>FisherLab Protocol Registry: check a run sheet against its plan</title>
+  <meta name="description" content="A second site that checks coded run sheets against a registered plan and finds missing, moved or changed runs, without needing measurements or factor names.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="FisherLab Protocol Registry: check a run sheet against its plan">
+  <meta property="og:description" content="A second site that checks coded run sheets against a registered plan and finds missing, moved or changed runs, without needing measurements or factor names.">
+  <meta property="og:url" content="https://fisherlab-registry.pages.dev/">
+  <meta property="og:image" content="https://fisherlab-bench.pages.dev/og.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312253a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7h11l4 4v14H9zM13 17l3 3 5-6'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/registry-page.js"></script>
@@ -17,7 +24,7 @@
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M8 7h13l3 3v15H8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m20 7v4h4M12 17l3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <div>
           <div class="brand-name">FisherLab Protocol Registry</div>
-          <div class="brand-sub">02 / Independent audit</div>
+          <div class="brand-sub">Checks run sheets against the plan</div>
         </div>
       </div>
       <nav class="topbar-meta" aria-label="FisherLab sites">
@@ -32,14 +39,14 @@
       <div class="hero-copy">
         <span class="eyebrow">DESIGN OF EXPERIMENTS / PROTOCOL REGISTRY</span>
         <h1 id="registry-intro">Check the run sheet against the original plan.</h1>
-        <p id="registry-policy">This second site checks coded runs against a locked plan for missing runs, block changes, or a changed commitment. It does not need measurements, private factor names, or a model call for this check.</p>
+        <p id="registry-policy">This second site compares a reported run sheet with the registered plan and finds missing, moved, off-target or unmeasured runs. It needs no measurements, factor names or AI model. Reports are self-declared: it checks consistency, not honesty.</p>
         <button type="button" id="btn-open-polymer-audit" class="primary-btn" aria-controls="audit-verdict-box">Open the Polymer protocol</button>
       </div>
       <aside class="scenario-card" aria-labelledby="registry-check-heading">
-        <span class="scenario-label">TWO QUESTIONS / ONE AUDIT</span>
+        <span class="scenario-label">TWO SEPARATE QUESTIONS</span>
         <h2 id="registry-check-heading">The plan vs. the report</h2>
         <ul>
-          <li><strong>Run compliance</strong> Did each run occur in its planned block?</li>
+          <li><strong>Run compliance</strong> Was each planned run done, in its block, with its settings?</li>
           <li><strong>Model rank</strong> Can the original model still estimate all its terms?</li>
         </ul>
       </aside>
@@ -59,8 +66,8 @@
         <a class="workspace-jump" href="#auditor-heading">Go to the audit for this plan &darr;</a>
 
         <details class="advanced-panel">
-          <summary>Preregister a new coded protocol</summary>
-          <p class="hint">This stores a locked record in this browser. Use anonymous terms only.</p>
+          <summary>Lock a coded plan in this browser</summary>
+          <p class="hint">This record stays in this browser only; other sites cannot read it. To have the Bench check your own design, seal it there instead: the plan then travels with the request. Use anonymous terms.</p>
           <form id="lock-form" class="compact-form">
           <div class="field-row">
             <label>Protocol ID <input name="protocolId" required placeholder="FL-TRIAL-01" maxlength="32"></label>
@@ -111,10 +118,10 @@
         <div id="selected-protocol-meta" class="selected-meta"></div>
 
         <div class="toolbar">
-          <button type="button" id="btn-drop-r03" class="warn-btn">Simulate: Drop Run R03</button>
-          <button type="button" id="btn-drop-and-shift" class="warn-btn">Simulate: Drop R03 + Shift R07</button>
-          <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="registry-block2-hint">Simulate: Drop Entire Block 2</button>
-          <button type="button" id="btn-tamper-hash" class="ghost-btn">Simulate a changed commitment</button>
+          <button type="button" id="btn-drop-r03" class="warn-btn">Drop R03</button>
+          <button type="button" id="btn-drop-and-shift" class="warn-btn">Drop R03, move R07</button>
+          <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="registry-block2-hint">Drop all of Block 2</button>
+          <button type="button" id="btn-tamper-hash" class="ghost-btn">Change one character of the hash</button>
           <button type="button" id="btn-reset-audit" class="ghost-btn">Restore Intact</button>
         </div>
 
@@ -139,7 +146,7 @@
         <hr class="divider">
 
         <div class="rep-row">
-          <h3>Independent Replication Sheet</h3>
+          <h3>Replication run order</h3>
           <div class="rep-controls">
             <input id="rep-seed-input" type="text" value="independent-lab-b" aria-label="Replication seed">
             <button type="button" id="btn-gen-replication" class="secondary-btn">Generate Blinded CSV</button>
@@ -156,6 +163,7 @@
       <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
       <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
       <div id="assistant-audit-output" class="verdict-box" aria-live="polite" hidden></div>
+      <p class="assistant-note"><strong>Which model answers?</strong> Without a key: Llama 3.3 70B, paid for by this site with a daily limit. With your own key: your provider, using <code>alibaba/qwen3.8-flash</code> unless you name another model. That is the name the settings panel shows.</p>
       <div id="agent-app">
         <div data-ns-slot="header"></div>
         <div class="assistant-panels">

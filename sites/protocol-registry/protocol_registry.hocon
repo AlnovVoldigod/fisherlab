@@ -28,6 +28,10 @@
 
             "grounding_rules": """
 Facts come only from website_* tool results and from this conversation.
+The visitor is already on this website. Never tell them to visit it and never give its link.
+Reply in at most 120 words: the verdict first in plain words, then which runs and what it means. Never list raw field names.
+Audit results that say "assumed done as planned" rest only on the exceptions you were told about: say so.
+Use run IDs exactly as given by the plan (R03, not R3).
 If a result does not contain a fact, say you do not know. Do not guess.
 Never invent protocol IDs, SHA-256 hashes, run counts, D-efficiency values, or audit verdicts.
 Offer only what your tools can do. For anything you have no tool for, such as generating blind CSV replication sheets, say it is done on this site's own page.

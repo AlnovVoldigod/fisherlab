@@ -2,6 +2,10 @@
 
 This is an operator summary, not checker output. It does not announce a PASS for any unlisted build.
 
+## Next release: not checked yet
+
+The code after `afd5289` changes the audit contract, the repair metrics, the page layout and the router's answers. No official Stage 1 result exists for it. Every PASS below belongs to the older builds it names.
+
 ## Current release afd5289: 2026-12-22 12:44 UTC / 22 December 19:44 WIB
 
 The official checker tested the production HTTPS URLs below. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**, with no FAIL, no WARN and no rejected tool names.

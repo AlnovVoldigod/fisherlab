@@ -141,7 +141,9 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
       extraRuns.push({
         runId: id || "(unnamed)",
         treatment: r.actualLevels ? treatmentKey(r.actualLevels, factorCodes) : "unknown",
-        reason: "Run not present in preregistered design matrix.",
+        reason: plannedById.has(id)
+          ? "Run ID reported more than once."
+          : "Run not present in preregistered design matrix.",
       });
     }
   }
@@ -163,7 +165,8 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
         treatment: treatmentKey(planned.plannedLevels, factorCodes),
         reason: !rep
           ? "Silently omitted from reported dataset."
-          : `Marked ${rep.status} without completion.`,
+          : (rep.status === "planned" ? "Planned but not executed or measured yet." : `Disclosed as ${rep.status}.`),
+        disclosure: !rep ? "omitted" : (rep.status === "planned" ? "not_executed" : "disclosed_loss"),
       });
       continue;
     }
@@ -256,7 +259,11 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
 
   if (missingRuns.length > 0) {
     verdict = "MISSING_RUNS_DETECTED";
-    findings.push(`${missingRuns.length} preregistered run(s) missing or dropped (${missingRuns.map((m) => m.runId).join(", ")}).`);
+    const listed = (kind) => missingRuns.filter((m) => m.disclosure === kind).map((m) => m.runId);
+    const phrases = [
+      ["omitted", "absent from the report"], ["disclosed_loss", "reported as lost"], ["not_executed", "not executed or measured yet"],
+    ].flatMap(([kind, text]) => (listed(kind).length ? [`${text}: ${listed(kind).join(", ")}`] : []));
+    findings.push(`${missingRuns.length} preregistered run(s) missing or dropped (${phrases.join("; ")}).`);
   }
   if (blockDrifts.length > 0) {
     if (verdict === "VERIFIED_COMPLETE") verdict = "BLOCK_DRIFT_DETECTED";
@@ -271,7 +278,7 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
   }
   if (extraRuns.length > 0) {
     if (verdict === "VERIFIED_COMPLETE") verdict = "DEVIATIONS_FOUND";
-    findings.push(`${extraRuns.length} unreported extra run(s) found outside preregistration.`);
+    findings.push(`${extraRuns.length} reported row(s) do not match one preregistered run (${extraRuns.slice(0, 8).map((r) => r.runId).join(", ")}).`);
   }
   if (reportedAlias.emptyLockedBlocks?.length > 0) {
     findings.push(`Entire planned block(s) empty: Block ${reportedAlias.emptyLockedBlocks.join(", ")} (0 active runs).`);

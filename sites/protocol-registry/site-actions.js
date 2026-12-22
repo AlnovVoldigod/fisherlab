@@ -61,7 +61,7 @@ export function registerActions(actions) {
           type: "array",
           maxItems: 32,
           items: { type: "string", minLength: 2, maxLength: 16 },
-          description: "Optional list of missing or dropped run IDs such as ['R03'].",
+          description: "Run IDs that were not completed, exactly as planned, such as ['R03']. Unknown IDs are refused; [] means none.",
         },
         shiftedRuns: {
           type: "array",
@@ -85,7 +85,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: async (args) => App.page.auditExecution(args),
+    execute: async (args) => App.page.auditExecution({ ...args, requireReport: true }),
   });
 
   actions.register({

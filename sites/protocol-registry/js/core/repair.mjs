@@ -1,7 +1,7 @@
 // Mid-experiment failure diagnosis and bounded partial run repair.
 // Compare what remains estimable and which tested treatments and blocks can restore rank.
 
-import { computeDesignQuality, roundNum, toNumber } from "./linalg.mjs";
+import { computeDesignQuality, gramMatrix, invertMatrix, roundNum, tCriticalTwoSided, toNumber } from "./linalg.mjs";
 import { buildModelMatrix, treatmentKey } from "./design.mjs";
 import { computeAliasMatrix } from "./analysis.mjs";
 
@@ -17,6 +17,44 @@ function isOffTarget(run, factorCodes) {
   if (!run.actualLevels || !run.plannedLevels) return false;
   // Negated so a missing or non-numeric level (NaN) counts as off-target.
   return factorCodes.some((c) => !(Math.abs(toNumber(run.actualLevels[c]) - Number(run.plannedLevels[c])) <= 1e-6));
+}
+
+/**
+ * Precision of a run set relative to the intact plan, under the same locked main-effects model.
+ * D-efficiency is normalized per run, so it hides information lost by having fewer runs. This does not:
+ *   informationKept = 100 * (|X'X| / |X0'X0|)^(1/p)
+ *   ciWidthVsPlan   = widest main-effect 95% interval relative to the same term in the intact plan,
+ *                     assuming the same noise (standard error ratio times t-critical ratio).
+ * Returns null fields where a quantity is undefined (rank lost, or no residual degrees of freedom).
+ */
+export function comparePrecision(plan, runs) {
+  const lockedBlocks = Array.from(new Set(plan.runs.map((r) => Number(r.plannedBlock ?? 1))));
+  const options = { includeBlock: "auto", lockedBlocks, strictLockedBlocks: true };
+  const planned = buildModelMatrix(
+    plan.runs.map((r) => ({ ...r, block: r.plannedBlock })), plan.factorCodes, { ...options, usePlannedLevels: true },
+  );
+  const current = buildModelMatrix(runs.filter(isActiveRun), plan.factorCodes, options);
+  const p = planned.terms.length;
+  const base = computeDesignQuality(planned.X);
+  const now = computeDesignQuality(current.X);
+  const residualDf = now.fullRank ? current.X.length - p : null;
+  const plannedResidualDf = planned.X.length - p;
+  const empty = { informationKept: null, residualDf, plannedResidualDf, standardErrorVsPlan: null, ciWidthVsPlan: null };
+  if (!now.fullRank || !base.fullRank || !(now.detXtX > 0) || !(base.detXtX > 0)) return empty;
+  const inv0 = invertMatrix(gramMatrix(planned.X));
+  const inv1 = invertMatrix(gramMatrix(current.X));
+  if (!inv0 || !inv1) return empty;
+  const ratios = planned.terms.flatMap((term, j) => (term.kind === "main" ? [Math.sqrt(inv1[j][j] / inv0[j][j])] : []));
+  const standardError = Math.max(...ratios);
+  const t0 = tCriticalTwoSided(plannedResidualDf);
+  const t1 = tCriticalTwoSided(residualDf);
+  return {
+    informationKept: roundNum(100 * (now.detXtX / base.detXtX) ** (1 / p), 1),
+    residualDf,
+    plannedResidualDf,
+    standardErrorVsPlan: roundNum(standardError, 2),
+    ciWidthVsPlan: t0 && t1 ? roundNum((standardError * t1) / t0, 2) : null,
+  };
 }
 
 /**
@@ -202,6 +240,8 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
     expandedBlockModel,
     measuredOnly: measuredAlias,
     dEfficiencyDrop: dEffDrop,
+    precision: comparePrecision(plan, currentRuns),
+    measuredPrecision: comparePrecision(plan, measuredRuns),
     aliasIncrease,
     affectedTerms,
     decisionSummary: {
@@ -359,6 +399,8 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
     : Math.max(20, (diagnosis.baseline.dEfficiency || 100) * 0.88);
 
   const strategies = [];
+  // Only the locked model has an intact plan to compare against.
+  const precisionOf = (added) => (isExpanded ? null : comparePrecision(plan, [...activeRuns, ...added]));
 
   // Strategy 1: Exact Re-run of spoiled/dropped runs (if any spoiled)
   if (spoiledRuns.length > 0 && activeRuns.length > 0 && repairBlocks.length > 0) {
@@ -385,6 +427,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       maxMainAliasAfter: evalExact.alias.maxMainAlias,
       maxBlockConfoundingAfter: evalExact.alias.maxBlockConfounding,
       addedRuns: exactRuns,
+      precision: precisionOf(exactRuns),
       _score: evalExact.score,
     });
   }
@@ -490,6 +533,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       maxMainAliasAfter: bestDOpt.eval.alias.maxMainAlias,
       maxBlockConfoundingAfter: bestDOpt.eval.alias.maxBlockConfounding,
       addedRuns: bestDOpt.runs,
+      precision: precisionOf(bestDOpt.runs),
       _score: bestDOpt.eval.score,
     });
   }
@@ -539,6 +583,7 @@ export function proposeRepairStrategies(plan, currentRuns, options = {}) {
       maxMainAliasAfter: evalFold.alias.maxMainAlias,
       maxBlockConfoundingAfter: evalFold.alias.maxBlockConfounding,
       addedRuns: foldRuns,
+      precision: precisionOf(foldRuns),
       _score: evalFold.score - foldRuns.length * 25,
     });
   }

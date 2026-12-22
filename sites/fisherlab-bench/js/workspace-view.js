@@ -1,4 +1,6 @@
 // UI-only formatting and snapshot checks. The math and bridge protocol are unchanged.
+import { repairLabel } from "./plain-language.js";
+
 export function auditApprovalFor(store, target) {
   const summary = store.buildAnonymousAuditSummary();
   if (!target || !summary.isRegistered || !summary.protocolId) return null;
@@ -8,6 +10,8 @@ export function auditApprovalFor(store, target) {
     version: store.benchVersion,
     protocolId: summary.protocolId,
     preview: summary.requestPreview,
+    planSource: summary.planSource,
+    rows: Object.freeze(store.buildRunReport().map((row) => Object.freeze({ ...row, levels: Object.freeze(row.levels) }))),
     dropped: Object.freeze(summary.droppedRunIds.slice()),
     shifted: Object.freeze(summary.shiftedRuns.map((entry) => Object.freeze({ ...entry }))),
   });
@@ -46,31 +50,37 @@ export function readableNumber(value) {
   return String(Number(value.toPrecision(6)));
 }
 
-export function nextDecision(proposal, protocolId, budget, target, audit) {
+// metric "information" reads the target as information kept from the intact plan; it falls back to
+// D-efficiency per run when an expanded model has no intact plan to compare with.
+export function nextDecision(proposal, protocolId, budget, target, audit, metric = "dEfficiency") {
   if (!Number.isSafeInteger(budget) || budget < 0 || budget > 512 || !Number.isFinite(target) || target < 0 || target > 100) {
-    return { ok: false, text: "Enter a whole run budget (0–512) and a D-efficiency target from 0 to 100%." };
+    return { ok: false, text: "Enter a whole number of runs (0–512) and a target from 0 to 100%." };
   }
   const diag = proposal.diagnosis;
   const basis = proposal.comparisonBasis;
+  const useInformation = metric === "information" && basis.kind !== "expanded";
+  const reached = (precision, dEfficiency) => (useInformation ? (precision?.informationKept ?? 0) : dEfficiency);
   const blocks = proposal.searchScope.repairBlocks.map((b) => "B" + b).join(", ") || "none";
   const measuredRank = diag.measuredOnly?.rank ?? 0;
   const withinBudget = proposal.strategies.filter((strategy) => strategy.restoresFullRank && strategy.runsToAdd <= budget);
-  const proposed = withinBudget.filter((strategy) => strategy.dEfficiencyAfter >= target)
+  const proposed = withinBudget.filter((strategy) => reached(strategy.precision, strategy.dEfficiencyAfter) >= target)
     .sort((a, b) => a.runsToAdd - b.runsToAdd || b.dEfficiencyAfter - a.dEfficiencyAfter
       || (a.maxVifAfter ?? Infinity) - (b.maxVifAfter ?? Infinity)
       || Number(b.id === "exact_rerun") - Number(a.id === "exact_rerun"))[0];
-  const budgetLine = "At most " + budget + " added runs; target ≥" + target + "% projected D-efficiency.";
+  const budgetLine = "At most " + budget + " added runs; target ≥" + target + (useInformation ? "% of the planned information kept." : "% projected D-efficiency.");
   let outcome;
   let strategyId = null;
-  if (basis.current.fullRank && basis.current.dEfficiency >= target) {
+  if (basis.current.fullRank && reached(diag.precision, basis.current.dEfficiency) >= target) {
     outcome = "No added runs are needed to meet those design criteria. Check measured rows before drawing conclusions.";
   } else if (proposed) {
     strategyId = proposed.id;
-    outcome = proposed.name + ": +" + proposed.runsToAdd + " planned, full rank " + basis.current.requiredRank
-      + "/" + basis.current.requiredRank + ", " + proposed.dEfficiencyAfter + "% projected D-efficiency"
+    outcome = repairLabel(proposed) + ": +" + proposed.runsToAdd + " planned, full rank " + basis.current.requiredRank
+      + "/" + basis.current.requiredRank + ", " + proposed.dEfficiencyAfter + "% projected D-efficiency per run"
+      + (proposed.precision?.informationKept == null ? "" : ", keeps " + proposed.precision.informationKept + "% of the planned information"
+        + (proposed.precision.ciWidthVsPlan === null ? "" : ", 95% intervals " + proposed.precision.ciWidthVsPlan + "x the planned width"))
       + (proposed.maxVifAfter === null ? "." : ", max VIF " + proposed.maxVifAfter + ".");
   } else {
-    const best = Math.max(...withinBudget.map((strategy) => strategy.dEfficiencyAfter));
+    const best = Math.max(...withinBudget.map((strategy) => reached(strategy.precision, strategy.dEfficiencyAfter)));
     outcome = "No tested option meets both criteria in these blocks."
       + (Number.isFinite(best) ? " Best full-rank projection within budget: " + best + "%." : "");
   }

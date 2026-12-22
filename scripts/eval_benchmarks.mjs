@@ -123,6 +123,38 @@ for (const c of auditSpecs) {
   });
 }
 
+// B2. Six report-honesty cases. Off-target, unmeasured, unknown-ID and other-plan reports used to pass as VERIFIED_COMPLETE.
+const rowsOf = async (s) => ({ reportedRuns: s.buildRunReport(), reportedSha256: (await s.currentProtocolEnvelope())?.commitmentSha256 });
+const honesty = [
+  ["AUD-13", "off_target_run", "DEVIATIONS_FOUND", async () => {
+    const s = new BenchStore(); s.markRunEvent({ runId: "R03", offTargetFactor: "A", offTargetValue: 0 });
+    return (await reg.auditExecution({ protocolId: "FL-COFFEE-2026", ...(await rowsOf(s)) })).verdict;
+  }],
+  ["AUD-14", "nothing_measured", "MISSING_RUNS_DETECTED", async () => {
+    const s = new BenchStore(); for (const { runId } of [...s.runs]) s.markRunEvent({ runId, y: "" });
+    return (await reg.auditExecution({ protocolId: "FL-COFFEE-2026", ...(await rowsOf(s)) })).verdict;
+  }],
+  ["AUD-15", "unknown_run_id", "UNKNOWN_RUN_ID", async () => (await reg.auditExecution({ protocolId: "FL-COFFEE-2026", droppedRunIds: ["R3"] })).verdict],
+  ["AUD-16", "other_plan_same_id", "REFUSED_AT_SEAL", async () => {
+    const s = new BenchStore(); s.createCustomDesign({ title: "Unrelated study", factors: 5, fractionPower: 1, blocks: 1, seed: "eval" });
+    const r = await s.sealPreregistration({ protocolId: "FL-COFFEE-2026", publicTitle: "Unrelated study", expectedVersion: s.benchVersion });
+    return r.ok ? "SEALED" : "REFUSED_AT_SEAL";
+  }],
+  ["AUD-17", "silently_omitted_row", "MISSING_RUNS_DETECTED", async () => {
+    const r = await rowsOf(new BenchStore());
+    return (await reg.auditExecution({ protocolId: "FL-COFFEE-2026", ...r, reportedRuns: r.reportedRuns.slice(1) })).verdict;
+  }],
+  ["AUD-18", "own_sealed_plan", "MISSING_RUNS_DETECTED", async () => {
+    const s = new BenchStore(); s.loadPreset("yates_potato");
+    await s.sealPreregistration({ protocolId: "FL-EVAL-YATES", expectedVersion: s.benchVersion });
+    return (await reg.auditExecution({ protocolId: "FL-EVAL-YATES", protocolEnvelopeJson: JSON.stringify(s.lockedEnvelope), ...(await rowsOf(s)) })).verdict;
+  }],
+];
+for (const [id, kind, expected, run] of honesty) {
+  const actual = await run();
+  results.audit.push({ id, kind: `honesty_${kind}`, expected, actual, pass: actual === expected });
+}
+
 // ---------------------------------------------------------------------------
 // C. 8 Labeled Mid-Experiment Partial-Repair Cases (Parity vs Block-Reduction vs Optimizer Gain)
 // ---------------------------------------------------------------------------
@@ -294,6 +326,8 @@ const truePositives = deviationCases.filter((x) => x.pass).length;
 const failClosedCases = results.audit.filter((x) => x.kind === "unregistered_bench" || x.kind === "unknown_registry_id");
 const failClosedPassed = failClosedCases.filter((x) => x.pass).length;
 
+const honestyCases = results.audit.filter((x) => x.kind.startsWith("honesty_"));
+
 const summary = {
   totalCases: allCases.length,
   passedCases: passed,
@@ -301,6 +335,7 @@ const summary = {
   auditTruePositiveRate: `${truePositives}/${deviationCases.length} (${Math.round((truePositives / deviationCases.length) * 100)}%)`,
   auditFalsePositiveRate: `${falsePositives}/${cleanCases.length} (${Math.round((falsePositives / cleanCases.length) * 100)}%)`,
   failClosedRefusalRate: `${failClosedPassed}/${failClosedCases.length} (${Math.round((failClosedPassed / failClosedCases.length) * 100)}%)`,
+  reportHonestyPassed: `${honestyCases.filter((x) => x.pass).length}/${honestyCases.length}`,
   repairCasesPassed: `${results.repair.filter((x) => x.pass).length}/${results.repair.length}`,
 };
 
@@ -313,6 +348,7 @@ if (asJson) {
   console.log(`  B) Audit TPR (missing/drift/tamper): ${summary.auditTruePositiveRate}`);
   console.log(`     Audit FPR (intact controls):      ${summary.auditFalsePositiveRate}`);
   console.log(`     Fail-closed unregistered refusal: ${summary.failClosedRefusalRate}`);
+  console.log(`     Report honesty (off-target, unmeasured, unknown ID, omitted, other plan, own plan): ${summary.reportHonestyPassed}`);
   console.log(`  C) Partial-repair & Undo/VIF suite:  ${summary.repairCasesPassed}`);
   console.log("\n--- Repair Trade-off Breakdown (Exact vs. Bounded Composite) ---");
   for (const r of results.repair) {

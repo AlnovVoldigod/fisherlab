@@ -1,21 +1,22 @@
 # FisherLab — Labeled Evaluation Results, Conformance Separation & Honest Limits
 
-Reproduce all 28 labeled evaluation cases locally (zero API keys, zero dependencies, Node 22+; note: unit tests, browser checks, and the 28-case harness overlap in coverage and should **not** be summed):
+Reproduce all 34 labeled evaluation cases locally (zero API keys, zero dependencies, Node 22+; note: unit tests, browser checks, and the 34-case harness overlap in coverage and should **not** be summed):
 ```shell
 node scripts/eval_benchmarks.mjs
-node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
+node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/fisherlab-bench/tests/audit-honesty.test.mjs sites/protocol-registry/tests/registry.test.mjs
 ```
 
 ---
 
-## 1. Labeled Evaluation Summary (28 / 28 PASS)
+## 1. Labeled Evaluation Summary (34 / 34 PASS)
 
 | Category | Metric | Verified Result | Notes |
 |---|---|---|---|
-| **A. `cognizant-ai-labs/doe-paper` Ground Truth** | Exact textbook match (`Q1`–`Q4`) | **4 / 4 (100%)** | Exact 8-word `2^(7-3)` Res IV defining relation (zero 5-letter hallucinations), unreplicated `2^3` effects + Lenth PSE, blocked `2^2` Type-III ANOVA SS/F/p, replicated `2^3` Bonferroni outlier on Run #11 (`t = 28.86`, `Cook's D = 0.99`, 0 false outlier flags) |
+| **A. `cognizant-ai-labs/doe-paper` Ground Truth** | Exact match on `Q1`–`Q4`, 4 of the 10 sample queries | **4 / 4 (100%)** | Exact 8-word `2^(7-3)` Res IV defining relation (zero 5-letter hallucinations), unreplicated `2^3` effects + Lenth PSE, blocked `2^2` Type-III ANOVA SS/F/p, replicated `2^3` Bonferroni outlier on Run #11 (`t = 28.86`, `Cook's D = 0.99`, 0 false outlier flags) |
 | **B. Cross-Origin Audit — True Positive Rate** | Dropped runs, block shifts, 1-byte SHA-256 tamper | **6 / 6 (100%)** | Catches `MISSING_RUNS_DETECTED`, `BLOCK_DRIFT_DETECTED`, and `TAMPERED_PROTOCOL` across `FL-COFFEE-2026`, `FL-POLYMER-2026`, `FL-SCREEN-73` |
 | **B. Cross-Origin Audit — False Positive Rate** | Intact preregistered controls | **0 / 4 (0%)** | Clean executions across all 4 registered protocols return `VERIFIED_COMPLETE` |
 | **B. Fail-Closed Protocol Identity** | Unregistered custom design & unknown ID | **2 / 2 (100%)** | Custom `UNREGISTERED` designs are refused locally before opening any consent card (never substituted with `FL-COFFEE-2026`); unknown IDs return `PROTOCOL_NOT_FOUND` on Origin B |
+| **B. Report honesty** | Off-target, unmeasured, unknown run ID, silently omitted row, other plan under a registered ID, visitor's own plan | **6 / 6** | Before 22 December 2026 the first three and the other-plan case returned `VERIFIED_COMPLETE`. The Bench sent only a list of losses, so the Registry could not see them. It now sends every coded row and the plan hash |
 | **C. Partial-Run Repair, Locked-Model & Edge Integrity** | Rank recovery, empty block, unplanned B3, 4-block dominance, 4-block generator, all-runs-lost, inseparable pairs, Undo/VIF & replication switch | **12 / 12 (100%)** | Covers `REP-01`–`REP-12`, including `ordinary test` (`2^3`, 4 blk, 4 rep, drop `R01`), `2^3` 4-blk `7/7`, `R01->B3` locked 5-col separation, `A=B` & `Block=C` pairs, and planned-`y` count parity (`7===7`) |
 
 ---
@@ -35,13 +36,15 @@ FisherLab does **not** claim D-optimal optimization always beats naive re-runs. 
 
 ---
 
+**Why D-efficiency is not enough.** It is normalized per run. In `REP-06` the +3 plan scores 90.71%, yet it keeps 79.4% of the planned information, leaves 1 residual degree of freedom instead of 2, and gives 95% intervals 3.62 times as wide for the same noise. An intact `2^3` in four blocks scores only 45.29% because of how block columns are coded. The Bench therefore leads with information kept and interval width, both relative to the intact plan (`comparePrecision` in `repair.mjs`).
+
 ## 3. Known Limitations & What These Numbers Do NOT Prove
 
 1. **Planned Rescue Runs Are Not Measured Data:** Applying `+1`, `+2`, `+3`, or `+4` rescue runs adds rows labeled `planned (unmeasured)`. Projected D-efficiency and VIF reflect the locked design matrix *assuming* those runs will be executed; actual bias reduction only happens after running them in the lab and logging `y`.
 2. **Bounded Composite-Score Search:** The search checks treatment and block allocations with a finite greedy budget of up to four additional rows and a capped pair enumeration for small candidate pools. Losing every row in a block is not evidence that the block can be revisited. The proposal states the assumed or selected availability and reports no bounded solution if it cannot restore the unchanged model. Neither heuristic score nor no-solution is a global optimality claim.
 3. **Model Class Scope:** `doe-repair-core` models 2-level factorial and fractional-factorial linear + 2FI + additive block models (`k = 2..7`). Heatmap cells display uncentered column cosines `|cos(X₁)|` alongside exact alias matrix `A = (X₁ᵀX₁)⁻¹X₁ᵀX₂` (undefined when rank-deficient). It does not cover curved Response Surface designs (CCD/Box-Behnken), mixture designs, or random-effects / split-plot variance components.
-4. **Static Registry Storage:** Origin B stores seeded protocols plus browser-local locked records (`localStorage`) so it remains a 100% static Open Agentic Website with zero central database. Production institutional preregistration requires a shared append-only backend (e.g., D1/R2/OSF).
-5. **Automated Benchmarks Are Not Human Decision Evidence:** Passing 28/28 deterministic cases (alongside the local unit suite and 12 overlapping browser checks — do **not** sum these counts) verifies the specified fixtures, not general correctness; proving that humans actually make faster, more accurate experimental decisions than with spreadsheets requires independent human testing (see [`PILOT_PROTOCOL.md`](PILOT_PROTOCOL.md)).
+4. **A consistency check, not proof of honesty:** Reports are self-declared, seal dates come from the visitor's device, and both sites have the same author. A plan that is not in the ledger is checked against the copy sent with the request. **Static Registry storage:** Origin B stores seeded protocols plus browser-local locked records (`localStorage`) so it remains a 100% static Open Agentic Website with zero central database. Production institutional preregistration requires a shared append-only backend (e.g., D1/R2/OSF).
+5. **Automated Benchmarks Are Not Human Decision Evidence:** Passing 34/34 deterministic cases (alongside the local unit suite and 12 overlapping browser checks — do **not** sum these counts) verifies the specified fixtures, not general correctness; proving that humans actually make faster, more accurate experimental decisions than with spreadsheets requires independent human testing (see [`PILOT_PROTOCOL.md`](PILOT_PROTOCOL.md)).
 6. **Lab B direction is not validation:** The direction metric compares point estimates only. It excludes shared terms when either estimate is at or below its lab-specific tolerance, takes the current Original revision into account, and keeps demonstrations explicitly synthetic.
 7. **Native Windows runner limitation:** Earlier native Windows live runs ended at P1 with a connection reset, despite published files passing. The checker uses verbatim operating-system DNS order; IPv6-first lookup was observed, not established as the sole cause. Ubuntu WSL2 with the unmodified checker successfully opened and checked both public origins.
 
@@ -74,7 +77,7 @@ Verified on **2026-12-21 UTC** at commit **`44a8da5`** (`fisherlab-bench.pages.d
    - Apply `+1 Planned Rescue Run` (`R09-FIX`, badge `planned (unmeasured)`): `94.41% proj. (-5.59%)`, `|r| 0.25 · VIF 1.25`, measured-only D-eff still shown as `92.31%`.
    - **Undo #1:** `#kpi-corr` (`VIF 1.247`), `#damage-banner` (`Max VIF: 1.247`), and `#repair-compare-grid` (`1.247`) all matched verbatim (zero stale post-repair VIF).
    - **Undo #2:** Restored `100%`, `VIF 1`, `INTACT`, banner hidden.
-2. **Fail-Closed `UNREGISTERED` Custom Design (`https://fisherlab-bench.pages.dev/`):**
+2. **Earlier release: `UNREGISTERED` Custom Design (`https://fisherlab-bench.pages.dev/`):**
    - Generated custom `2^(4-1)` run-sheet (`Registry ID: UNREGISTERED (custom/unsealed)`).
    - Clicking `Verify Live on Protocol Registry (Origin B, Zero-Key)` kept `#bridge-consent-card` hidden and displayed `Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED)` (never substituted `FL-COFFEE-2026`).
 3. **Non-Espresso Preset (`Polymer 3D-Print 2^(4-1) Res IV`, `FL-POLYMER-2026`, Orthogonal `Block = AB`):**

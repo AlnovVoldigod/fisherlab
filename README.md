@@ -1,45 +1,48 @@
-# FisherLab — Open Agentic Web DoE Execution, Partial Run Repair & Cross-Origin Protocol Registry
+# FisherLab: repair a broken experiment
 
-Built for the **[Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)** (Worldwide Agentic Web MVP Profile 0.3).
+Two agentic websites for the **[Open Agentic Web Challenge](https://cognizant-agenticweb.devpost.com/)** (MVP profile 0.3). When runs in a two-level factorial experiment are lost or moved, FisherLab shows which effects can still be estimated, what each repair really buys, and lets a second site check the run sheet against the plan.
 
-- **Live Origin A (FisherLab Bench):** https://fisherlab-bench.pages.dev/
-- **Live Origin B (Protocol Registry):** https://fisherlab-registry.pages.dev/
-- **Live Publisher-Funded Workers AI Router (keyless judge demo):** https://fisherlab-router.fisherlab-alnov.workers.dev/v1
-- **Reproducible Evaluation & Honest Limits:** [EVALUATION.md](EVALUATION.md) (`node scripts/eval_benchmarks.mjs` — 28/28 labeled cases; no false alarms in 4 intact fixtures; 2/2 unregistered/unknown IDs refused)
-- **Start here:** [Judge walkthrough and versioned evidence](JUDGE_HANDOFF.md)
-- **Synthetic spreadsheet pilot packet (not run):** [PILOT_PROTOCOL.md](PILOT_PROTOCOL.md)
-- **Public source, test fixtures and self-contained repro ZIP (no login):** https://fisherlab-bench.pages.dev/code/
+- **Bench:** https://fisherlab-bench.pages.dev/
+- **Protocol Registry:** https://fisherlab-registry.pages.dev/
+- **Source, tests and evidence without a login:** https://fisherlab-bench.pages.dev/code/
+- **Three-minute walkthrough:** [JUDGE_HANDOFF.md](JUDGE_HANDOFF.md)
+- **What is tested and what is not:** [EVALUATION.md](EVALUATION.md) (`node scripts/eval_benchmarks.mjs`, 34 labelled cases)
 
-## Why FisherLab Exists
+## The problem
 
-Cognizant AI Lab's own [`doe-paper`](https://github.com/cognizant-ai-labs/doe-paper) (*From Fisher to Agents*) demonstrates that multi-agent DoE chat assistants still hallucinate 5-letter defining relations on `2^(7-3)` designs and miscalculate blocked ANOVA sums of squares when an LLM attempts arithmetic in prose — and stops completely before the hardest part of real experimental science: **what happens mid-experiment when a run spoils, shifts to Day 2, or gets silently dropped before publication?**
+Lost runs are an old problem: NIST has a section on [repairing a design](https://www.itl.nist.gov/div898/handbook/pri/section5/pri522.htm), and JMP documents [assessing the impact of lost runs](https://www.jmp.com/support/help/en/15.2/jmp/assessing-the-impact-of-lost-runs.shtml). Those tools need a licence or statistical skill, and an AI agent cannot call them from another website.
 
-FisherLab turns Design of Experiments into **two interconnected browser-native Open Agentic Websites** backed by a zero-dependency deterministic math & repair library (**`doe-repair-core`**):
+Cognizant AI Lab's [`doe-paper`](https://github.com/cognizant-ai-labs/doe-paper) covers design choice, randomization, analysis and outliers with a team of agents. Its own test notes report wrong defining relations in some runs and wrong blocked-ANOVA sums of squares in two of four runs, when the model worked in text instead of running code. Its agents can advise reruns and re-blocking. FisherLab adds a computed answer to one narrower question: *these runs are gone, so which runs should I add, and what do I get?*
 
-1. **Origin A — `FisherLab Bench` (`sites/fisherlab-bench/`)**
-   - **Deterministic browser math** verified against all 4 benchmark queries in `cognizant-ai-labs/doe-paper/docs/doe/sample_queries.md` (exact GF(2) defining relations, exact Type-III Blocked ANOVA, Lenth PSE, and Bonferroni R-student / Cook's D outlier forensics).
-   - **Mid-Experiment Partial Run Repair & Honest Decision Explainer:** Mark any run as *spoiled/dropped* or shift it to an unplanned execution block. A plain-language **What changed / What you can still conclude** panel and live SVG confounding heatmap immediately explain which terms lost rank vs. which remain estimable with block-drift bias. One click switches into a **side-by-side Repair Comparison Table** (*Exact Re-run* vs *Composite-Score Rescue (Bounded Search)* vs *Targeted Foldover*) with an **honest trade-off callout** (explicitly stating when composite search ties an exact rerun vs. when it improves D-efficiency or reduces block confounding, and clearly labeling added rows as `planned (unmeasured)` until executed), with 1-click apply and synchronized 1-click Undo across all VIFs and metrics.
-   - **Fail-Closed Cross-Origin Protocol Identity:** Custom `UNREGISTERED` designs are explicitly refused before opening any consent card (never audited against another experiment's Protocol ID); Origin B returns `PROTOCOL_NOT_FOUND` on any unmatched ID.
-   - **Strict Local `sly_data` Privacy Vault:** Proprietary factor names, units, and hypotheses stay strictly in browser memory; outbound cross-origin requests carry only anonymous coded factor labels (`A..G`), run IDs, and `<140`-char consent summaries.
-   - **3-Agent Neuro-SAN Network (`fisherlab_bench`):** `bench_coordinator` (front-man + partner calls), `repair_analyst` (grounded math & repair actions), and `protocol_steward` (sole holder of the `irreversible` SHA-256 preregistration seal behind a DOM confirmation dialog).
+## What each part does
 
-2. **Origin B — `FisherLab Protocol Registry` (`sites/protocol-registry/`)**
-   - Independent preregistration & execution audit ledger storing **anonymous coded design matrices and canonical SHA-256 commitments only**.
-   - **Cross-Origin Missing-Run & Tamper Audit:** If an experimenter or judge deletes a run (e.g., `R03`), shifts `R07` to another block, or alters 1 byte of the protocol, Origin B catches it deterministically — both interactively on its own page and remotely via its public read-only action bridge (`callerOrigins: ["*"]`).
-   - **Independent Replication Sheet Generator:** Issues freshly re-randomized blinded run orders (CSV) and compares cross-lab effect directions (`compare_replication`).
-   - **2-Agent Neuro-SAN Network (`protocol_registry`):** `registry_clerk` + `protocol_archivist`.
+**Bench** (`sites/fisherlab-bench/`)
+- Compares three repairs on the original model: repeat the lost runs, a bounded search, and a foldover. For each it shows the information kept from the plan, the width of 95% intervals and the spare runs left to estimate noise. D-efficiency per run is shown too, but it hides the cost of having fewer runs.
+- Blocked ANOVA, effect estimates and outlier checks. The code reproduces Q1 to Q4 of the 10 sample queries in `doe-paper`.
+- A real case: 4 blocks of Yates' 1933 potato trial with 7 of 32 plots missing (via the MIT-licensed `agridat` package).
+- Three agents: `bench_coordinator`, `repair_analyst`, `protocol_steward`.
 
-3. **Community Open-Source Package — `doe-repair-core` (`packages/doe-repair-core/`)**
-   - Zero-dependency isomorphic ESM library & CLI (`plan`, `repair`, `seal`, `audit`, `analyze`) reusable in any browser app or Node 22+ pipeline.
+**Protocol Registry** (`sites/protocol-registry/`)
+- Compares every reported row with the plan and finds missing, moved, off-target and unmeasured runs. It refuses unknown run IDs, and a different plan under a registered ID.
+- The plan comes from its ledger of four examples, or travels with the request as a sealed plan with its SHA-256.
+- Two agents: `registry_clerk`, `protocol_archivist`.
 
-4. **Live Ecosystem Composition**
-   - Origin A composes across origins with **Origin B (`protocol_registry`)** and the live community peer **[Out of How Many? Trial Desk](https://outofhowmany.pages.dev/)** (`trial_desk`) for multiple-testing audits — each gated by an explicit visitor Consent Card.
+**`doe-repair-core`** (`packages/doe-repair-core/`): the same code as a dependency-free Apache-2.0 library and command-line tool.
+
+The Bench also calls [Out of How Many?](https://outofhowmany.pages.dev/), an independent community site, for multiple-testing questions.
+
+## Limits
+
+- Two-level factorial designs with 2 to 7 factors only. No response surfaces, mixtures or split-plots.
+- Run reports are self-declared, seal dates come from the visitor's device, and both sites have the same author. The audit checks consistency, not honesty.
+- Interval widths assume the same noise as planned. Repairs are projections until the new runs are measured, and the search is not a proven optimum.
+- Except for the 1933 trial, the data is synthetic. No user study has been completed.
 
 ---
 
 ## Quick Verification (Node 22+ & Chrome)
 
-### 1. Run `doe-repair-core` unit tests (verifies all 4 `doe-paper` benchmarks)
+### 1. Run `doe-repair-core` unit tests (includes `doe-paper` Q1 to Q4)
 ```shell
 node --test "packages/doe-repair-core/test/*.test.mjs"
 ```
@@ -72,8 +75,9 @@ node scripts/configure_origins.mjs \
 ```
 
 ## Privacy & Inference Disclosure
-- All deterministic design, partial repair, ANOVA, outlier, and SHA-256 verification tools run **100% locally in the browser with zero API key**.
-- When using the chat assistant, your chat messages and non-private bench state are sent either to our keyless publisher-funded Cloudflare Workers AI demo router (`https://fisherlab-router.fisherlab-alnov.workers.dev/v1`, running `@cf/meta/llama-3.3-70b-instruct-fp8-fast` with per-IP daily limits) or to the BYOK LLM provider you configure in **AI model settings** (default BYOK router: **Mozilla Otari** `https://api.otari.ai/api/v1` with `alibaba/qwen3.8-flash`). Visitor keys are never sent to the publisher-funded router.
+- The page's own calculations run in the browser and need no key.
+- The Registry check sends coded rows (run ID, block, coded settings, status) and the plan's SHA-256, plus the sealed plan if it is your own. It sends no measurements, factor names or notes.
+- Without a key, chat messages and the results the agents read, which can include measurements, go to our demo router (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` on Cloudflare Workers AI) with per-visitor and shared limits. With your own key they go to your provider; the default is Mozilla Otari with `alibaba/qwen3.8-flash`. A visitor's key is never sent to our router.
 - Local `sly_data` factor labels and private hypothesis notes are never included in partner calls or preregistration envelopes.
 - **Workspace backup** is an explicit local JSON download of the active Bench, including measurements and private labels in readable text. It is not auto-saved or uploaded by FisherLab. Keep it private. Restoring that file does not send partner requests or restore an old audit as current. The separate blinded replication CSV contains the original coded schedule, not the current worksheet.
 - Bench ANOVA uses measured rows in the original planned blocks. The full set of two-factor interactions is included automatically on supported small designs only when jointly estimable in that scope. Constant responses do not define R²; saturated or numerically exact fits do not supply p-values.

@@ -244,9 +244,12 @@ export class RegistryPage {
       const flippedChar = reportedSha256.endsWith("0") ? "1" : "0";
       reportedSha256 = reportedSha256.slice(0, -1) + flippedChar;
     }
-    const shiftedRuns = Array.from(this.shiftedBlocks.entries()).map(([runId, actualBlock]) => ({
-      runId,
-      actualBlock,
+    // Same shape a partner site sends: the rows that were done. Dropped rows are simply absent.
+    const reportedRuns = proto.plannedRuns.filter((r) => !this.droppedIds.has(r.runId)).map((r) => ({
+      runId: r.runId,
+      block: this.shiftedBlocks.get(r.runId) ?? r.plannedBlock,
+      status: "completed",
+      levels: proto.factorCodes.map((c) => r.plannedLevels[c]),
     }));
     const seq = ++this.simulatorAuditSequence;
     const target = typeof document === "undefined" ? null : document.querySelector("#audit-verdict-box");
@@ -254,8 +257,7 @@ export class RegistryPage {
     try {
       const report = await this.store.auditExecution({
         protocolId: proto.protocolId,
-        droppedRunIds: Array.from(this.droppedIds),
-        shiftedRuns,
+        reportedRuns,
         reportedSha256,
       });
       if (seq === this.simulatorAuditSequence && this.selectedProtocolId === proto.protocolId) {
@@ -464,6 +466,7 @@ export class RegistryPage {
     const runPill = document.createElement("div");
     const isRunClean = report.verdict === "VERIFIED_COMPLETE";
     runPill.className = `verdict-pill ${isRunClean ? "verdict-ok" : "verdict-alert"}`;
+    if (report.planSource === "supplied" && report.verdict === "CONSISTENT_WITH_SUPPLIED_PLAN") runPill.className = "verdict-pill verdict-ok";
     runPill.textContent = report.runComplianceStatus
       ? `Runs: ${report.runComplianceStatus} (${report.verdict})`
       : `Runs: ${report.verdict}`;
@@ -495,7 +498,7 @@ export class RegistryPage {
       stats.className = "stat-strip";
       const pairs = [
         ["Locked Model Rank", `${s.reportedRank} / ${lockedDenom}${s.fullRank ? " (Full)" : " (LOST)"}`],
-        ["D-Efficiency", dEffText],
+        ["D-Efficiency per Run", dEffText],
         ["Max |cos(X₁)|", `${s.maxPrimaryCorr}`],
         ["Missing Runs", `${report.missingRuns.length}`],
       ];

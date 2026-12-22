@@ -667,3 +667,19 @@ export function tTestTwoSidedPValue(tStat, df) {
   if (!Number.isFinite(tStat) || df <= 0) return null;
   return fTestPValue(tStat * tStat, 1, df);
 }
+
+/**
+ * Two-sided critical value t* with P(|T_df| >= t*) = alpha, by bisection on the exact p-value.
+ */
+export function tCriticalTwoSided(df, alpha = 0.05) {
+  if (!(df > 0) || !(alpha > 0 && alpha < 1)) return null;
+  let low = 0;
+  let high = 1;
+  while (tTestTwoSidedPValue(high, df) > alpha && high < 1e12) high *= 2;
+  for (let i = 0; i < 100; i += 1) {
+    const mid = (low + high) / 2;
+    if (tTestTwoSidedPValue(mid, df) > alpha) low = mid;
+    else high = mid;
+  }
+  return (low + high) / 2;
+}

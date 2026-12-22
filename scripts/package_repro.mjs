@@ -79,6 +79,8 @@ export function buildAndVerifyReproZip(outZip = defaultOutZip) {
     copyDir("sites/fisherlab-bench/js");
     copyDir("sites/fisherlab-bench/tests");
     copyOne("sites/fisherlab-bench/bridge/bridge-actions.js");
+    copyOne("sites/fisherlab-bench/runtime/actions.js");
+    copyOne("sites/fisherlab-bench/runtime/LICENSE.txt");
     copyDir("sites/protocol-registry/js");
     copyDir("sites/protocol-registry/tests");
     copyOne("sites/protocol-registry/bridge/bridge-actions.js");
@@ -113,6 +115,7 @@ export function buildAndVerifyReproZip(outZip = defaultOutZip) {
       "--test",
       "packages/doe-repair-core/test/core.test.mjs",
       "sites/fisherlab-bench/tests/bench.test.mjs",
+      "sites/fisherlab-bench/tests/audit-honesty.test.mjs",
       "sites/protocol-registry/tests/registry.test.mjs",
     ], { cwd: verify, stdio: "inherit" });
 

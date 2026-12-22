@@ -801,3 +801,48 @@ test("Router coercion: the chat endpoint returns numbers in both response modes,
   assert.equal(looped.choices[0].message.content, "Synthesized.");
   assert.equal(looped.choices[0].message.tool_calls, undefined);
 });
+
+test("Router answers: self-links are removed and an empty or number-free reply falls back to the tool's own sentence", async () => {
+  const { finalizeAnswer } = await import("../worker/publisher-router.js");
+  const site = "https://fisherlab-bench.pages.dev";
+  const turn = [
+    { role: "user", content: "What now?" },
+    { role: "tool", name: "website_mark_run_event", content: JSON.stringify({ action: `${site}/fisherlab_bench#mark_run_event`, status: "succeeded", result: { ok: true, answer: "All 5 terms remain; 83.1% of the information is kept." } }) },
+  ];
+  const live = `The current state of the experimental design is available on the FisherLab Bench website. To access it, please visit ${site}/.`;
+  assert.equal(finalizeAnswer(live, turn, site), "All 5 terms remain; 83.1% of the information is kept.");
+  assert.equal(finalizeAnswer("", turn, site), "All 5 terms remain; 83.1% of the information is kept.");
+  assert.equal(finalizeAnswer(`Add 1 run.\n\nPlease visit ${site}/ for more information.`, turn, site), "Add 1 run.");
+  // The front agent sees its specialist's reply in the runtime's own envelope.
+  const viaAgent = [turn[0], { role: "tool", name: "repair_analyst", content: JSON.stringify({ cruse: 1, text: "Add 1 run: 94.4%.", presentation: null }) }];
+  assert.equal(finalizeAnswer(live, viaAgent, site), "Add 1 run: 94.4%.");
+  const foreign = [turn[0], { role: "tool", name: "website_best_score", content: JSON.stringify({ action: "https://outofhowmany.pages.dev/trial_desk#best_score", result: { answer: "Buy 5 now" } }) }];
+  assert.equal(finalizeAnswer("No figure.", foreign, site), "No figure.");
+  // Partner links stay, a partner's text is never promoted to the site's own answer, and plain chat is untouched.
+  const partner = "See https://outofhowmany.pages.dev/ for 34.2%.";
+  assert.equal(finalizeAnswer(partner, turn, site), partner);
+  assert.equal(finalizeAnswer("No figure.", [turn[0], { role: "tool", name: "trial_desk", content: "34.2%" }], site), "No figure.");
+  assert.equal(finalizeAnswer("Hello.", [turn[0]], site), "Hello.");
+});
+
+test("Router quota: allocation errors say so with status 200, other errors stay retryable, and one shared ceiling covers all IPs", async () => {
+  const { default: worker, resetRateLimitStateForTests: reset } = await import("../worker/publisher-router.js");
+  const ask = async (env) => {
+    reset();
+    const res = await worker.fetch(new Request("https://router.test/v1/chat/completions", {
+      method: "POST",
+      headers: { Origin: "https://fisherlab-bench.pages.dev", "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.7" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }),
+    }), env);
+    return [res.status, (await res.json()).choices[0].message.content];
+  };
+  const failing = (message) => ({ AI: { run: async () => { throw new Error(message); } } });
+  const quota = await ask(failing("4006: you have used up your daily free allocation of 10,000 neurons"));
+  assert.equal(quota[0], 200);
+  assert.match(quota[1], /allowance is used up.*own Mozilla Otari/);
+  assert.match((await ask(failing("upstream timeout")))[1], /momentarily busy/);
+  let calls = 0;
+  const capped = await ask({ AI: { run: async () => { calls += 1; return { response: "x" }; } }, GLOBAL_RATE_LIMITER: { limit: async () => ({ success: false }) } });
+  assert.match(capped[1], /allowance is used up/);
+  assert.equal(calls, 0);
+});

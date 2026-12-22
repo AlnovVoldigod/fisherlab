@@ -4,6 +4,9 @@
 
 import { App } from "./js/bench-page.js";
 import { presetIds } from "./js/bench-presets.js";
+import {
+  assistantAnalysisResult, assistantApplyResult, assistantDesignResult, assistantMarkResult, assistantRepairResult,
+} from "./js/plain-language.js";
 
 export function registerActions(actions) {
   actions.register({
@@ -30,11 +33,11 @@ export function registerActions(actions) {
         presetId: {
           type: "string",
           enum: presetIds(),
-          description: "Preset ID: coffee_blocked, screening_73 (doe-paper 2^(7-3)), glitch_outlier (doe-paper Run 11), llm_prompt_eval, or polymer_res4 (2^(4-1) Res IV).",
+          description: "Preset ID: coffee_blocked, screening_73 (doe-paper 2^(7-3)), glitch_outlier (doe-paper Run 11), llm_prompt_eval, polymer_res4 (2^(4-1) Res IV), or yates_potato (real 1933 field trial with missing plots).",
         },
       },
     },
-    execute: (args) => App.page.loadPreset(args.presetId),
+    execute: (args) => assistantDesignResult(App.page.loadPreset(args.presetId)),
   });
 
   actions.register({
@@ -78,12 +81,12 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => App.page.createCustomDesign(args),
+    execute: (args) => assistantDesignResult(App.page.createCustomDesign(args)),
   });
 
   actions.register({
     name: "mark_run_event",
-    description: "Mark a run on the active run-sheet as spoiled, dropped, completed, or planned, shift its execution block, record an off-target factor level, or enter a measured outcome y. Updates the live alias heatmap and returns the immediate damage diagnosis. Call only when the visitor asks to modify or simulate a run event.",
+    description: "Mark a run on the active run-sheet as spoiled, dropped, completed, or planned, shift its execution block, record an off-target factor level, or enter a measured outcome y. Returns the updated diagnosis and a ready repair recommendation, so propose_repairs is not needed afterwards. Call only when the visitor asks to modify or simulate a run event.",
     effect: "write",
     inputSchema: {
       type: "object",
@@ -127,12 +130,15 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => App.page.markRunEvent(args),
+    execute: (args) => {
+      const result = App.page.markRunEvent(args);
+      return assistantMarkResult(result, result.ok ? App.page.store.computeRepairProposal() : null);
+    },
   });
 
   actions.register({
     name: "propose_repairs",
-    description: "Compute deterministic side-by-side partial repair strategies (Exact Re-run, Bounded Composite-Score Rescue, Targeted Foldover) for the active damaged or block-shifted bench, including rank restoration, D-efficiency, VIF, and 2FI alias metrics. Changes nothing.",
+    description: "Compute deterministic side-by-side partial repair strategies (Exact Re-run, Bounded Composite-Score Rescue, Targeted Foldover) for the active damaged or block-shifted bench, including how much planned information each one keeps and how wide its intervals become. Changes nothing.",
     effect: "read",
     inputSchema: {
       type: "object",
@@ -152,7 +158,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => App.page.proposeRepairs(args),
+    execute: (args) => assistantRepairResult(App.page.proposeRepairs(args)),
   });
 
   actions.register({
@@ -171,7 +177,10 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => App.page.toggleComparisonView(args.mode),
+    execute: (args) => {
+      const result = App.page.toggleComparisonView(args.mode);
+      return result.ok ? { ok: true, viewMode: result.viewMode } : result;
+    },
   });
 
   actions.register({
@@ -190,7 +199,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => App.page.applyRepair(args),
+    execute: (args) => assistantApplyResult(App.page.applyRepair(args)),
   });
 
   actions.register({
@@ -211,7 +220,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => App.page.analyzeExperiment(args),
+    execute: (args) => assistantAnalysisResult(App.page.analyzeExperiment(args)),
   });
 
   actions.register({
@@ -228,7 +237,7 @@ export function registerActions(actions) {
           minLength: 3,
           maxLength: 32,
           default: "FL-BENCH-2027",
-          description: "Uppercase protocol ID such as FL-COFFEE-2026 or FL-EXP-01.",
+          description: "New uppercase protocol ID such as FL-EXP-01. IDs of the example plans are already taken.",
         },
         publicTitle: {
           type: "string",

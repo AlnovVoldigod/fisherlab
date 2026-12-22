@@ -40,6 +40,10 @@ const HYPOTHESIS_GENERIC_WORDS = new Set([
   "check", "checks", "using", "across", "level", "levels", "effect", "effects", "response", "outcomes",
 ]);
 
+// IDs the Registry already holds. Sealing one of them is allowed only for that exact plan and title.
+const LEDGER_PRESETS = new Map(Object.values(PRESET_CATALOG)
+  .filter((p) => p.linkedProtocolId).map((p) => [p.linkedProtocolId, p]));
+
 function escapeRegExp(text) {
   return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -600,6 +604,30 @@ export class BenchStore {
   /**
    * Generates an anonymous peer audit summary (<140 chars) strictly excluding sly_data labels.
    */
+  /** Every row on the sheet as the Registry needs it: coded settings and status, never y or names. */
+  buildRunReport() {
+    return this.runs.map((r) => ({
+      runId: r.runId,
+      block: Number(r.block),
+      status: r.status === "completed" && !Number.isFinite(parseMeasurement(r.y)) ? "planned" : r.status,
+      levels: this.plan.factorCodes.map((c) => Number(r.actualLevels[c])),
+      origin: r.origin === "repair" ? "repair" : "planned",
+    }));
+  }
+
+  /** The sealed plan, or the plan exactly as the Registry ledger committed it. Null when neither exists. */
+  async currentProtocolEnvelope() {
+    if (this.lockedEnvelope) return structuredClone(this.lockedEnvelope);
+    const registered = LEDGER_PRESETS.get(this.linkedProtocolId);
+    if (!registered) return null;
+    return createPublicProtocolEnvelope(this.plan, {
+      protocolId: this.linkedProtocolId,
+      publicTitle: this.plan.title,
+      domainTag: this.domainTag,
+      createdAt: registered.registeredOn,
+    });
+  }
+
   buildAnonymousAuditSummary() {
     const diag = this.diagnose();
     const rawId = this.lockedEnvelope?.protocolId ?? this.linkedProtocolId ?? null;
@@ -609,6 +637,9 @@ export class BenchStore {
     const shifted = this.runs
       .filter((r) => r.status !== "spoiled" && r.status !== "dropped" && r.origin === "planned" && Number(r.block) !== Number(r.plannedBlock))
       .map((r) => ({ runId: r.runId, actualBlock: Number(r.block) }));
+    const offTarget = diag.offTargetRunIds;
+    const unmeasured = this.buildRunReport()
+      .filter((r) => r.origin === "planned" && r.status === "planned").map((r) => r.runId);
 
     let requestPreview;
     if (!isRegistered) {
@@ -617,7 +648,9 @@ export class BenchStore {
       const parts = [`Audit ${protoId}`];
       if (dropped.length) parts.push(`dropped ${dropped.join(",")}`);
       if (shifted.length) parts.push(`shifted ${shifted.map((s) => `${s.runId}->B${s.actualBlock}`).join(",")}`);
-      if (!dropped.length && !shifted.length) parts.push("all planned runs intact");
+      if (offTarget.length) parts.push(`off-target ${offTarget.join(",")}`);
+      if (unmeasured.length) parts.push(`${unmeasured.length} run(s) not measured yet`);
+      if (parts.length === 1) parts.push("all planned runs measured as planned");
       requestPreview = parts.join(": ").slice(0, 138);
     }
 
@@ -626,6 +659,9 @@ export class BenchStore {
       protocolId: protoId,
       droppedRunIds: dropped,
       shiftedRuns: shifted,
+      offTargetRunIds: offTarget,
+      unmeasuredRunIds: unmeasured,
+      planSource: !isRegistered ? null : (LEDGER_PRESETS.has(protoId) ? "ledger" : "supplied"),
       anonymousFactorCodes: [...this.plan.factorCodes],
       // This metadata is also exposed in the assistant's current state.
       // Send only field descriptors, never the stripped values themselves.
@@ -651,7 +687,17 @@ export class BenchStore {
         reason: "protocolId must be 3 to 32 uppercase letters, digits, hyphens, or underscores.",
       };
     }
-    const publicTitle = String(args.publicTitle ?? this.plan.title).trim();
+    // One ID, one commitment. The registered plan keeps its registered title, so re-sealing it matches the
+    // ledger; any other plan must use a new ID, or it would be audited as that protocol.
+    const ledger = LEDGER_PRESETS.get(protocolId);
+    if (ledger && this.linkedProtocolId !== protocolId) {
+      return {
+        ok: false,
+        field: "protocolId",
+        reason: `${protocolId} is already registered for a different plan. Choose a new protocol ID for this one.`,
+      };
+    }
+    const publicTitle = ledger ? this.plan.title : String(args.publicTitle ?? this.plan.title).trim();
     if (publicTitle.length < 4 || publicTitle.length > 120) {
       return {
         ok: false,
@@ -755,6 +801,8 @@ export class BenchStore {
       protocolId: check.normalized.protocolId,
       publicTitle: check.normalized.publicTitle,
       domainTag: this.domainTag,
+      // Re-sealing a registered preset reproduces the ledger's own commitment.
+      createdAt: LEDGER_PRESETS.get(check.normalized.protocolId)?.registeredOn,
     });
     const verified = await verifyProtocolIntegrity(envelope);
     this.lockedEnvelope = envelope;

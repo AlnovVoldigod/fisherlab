@@ -54,6 +54,9 @@ try {
       const [id, blk] = pair.split(":");
       return [id, Number(blk)];
     }));
+    const known = new Set(plan.runs.map((r) => r.runId));
+    const unknown = [...dropSet, ...shiftMap.keys()].filter((id) => !known.has(id));
+    if (unknown.length) throw new Error(`Unknown run ID(s): ${unknown.join(", ")}. This plan uses ${[...known][0]} to ${[...known].at(-1)}.`);
     const currentRuns = plan.runs.map((r) => ({
       ...r,
       status: dropSet.has(r.runId) ? "spoiled" : r.status,

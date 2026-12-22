@@ -6,8 +6,9 @@ import { generateFactorialPlan } from "./core/index.mjs";
 export const PRESET_CATALOG = {
   coffee_blocked: {
     id: "coffee_blocked",
-    label: "Espresso Extraction 2^3 (Blocked)",
+    label: "Espresso extraction (2³, two blocks)",
     linkedProtocolId: "FL-COFFEE-2026",
+    registeredOn: "2026-12-20",
     domainTag: "physical-formulation",
     responseLabel: "Extraction Yield (%)",
     designConfig: {
@@ -41,8 +42,9 @@ export const PRESET_CATALOG = {
 
   screening_73: {
     id: "screening_73",
-    label: "doe-paper 2^(7-3) Res IV Screening",
+    label: "Coating screen (2⁷⁻³, doe-paper Q1)",
     linkedProtocolId: "FL-SCREEN-73",
+    registeredOn: "2026-12-20",
     domainTag: "industrial-screening",
     responseLabel: "Coating Adhesion (MPa)",
     designConfig: {
@@ -69,7 +71,7 @@ export const PRESET_CATALOG = {
 
   glitch_outlier: {
     id: "glitch_outlier",
-    label: "doe-paper Glitch Run #11 (2^3 x2)",
+    label: "Contaminated run (2³ twice, doe-paper Q4)",
     linkedProtocolId: null,
     domainTag: "outlier-diagnostics",
     responseLabel: "Process Yield",
@@ -98,8 +100,9 @@ export const PRESET_CATALOG = {
 
   llm_prompt_eval: {
     id: "llm_prompt_eval",
-    label: "LLM Prompt x Temp x Format 2^3",
+    label: "LLM prompt test (2³)",
     linkedProtocolId: "FL-LLM-EVAL-2026",
+    registeredOn: "2026-12-21",
     domainTag: "llm-evaluation",
     responseLabel: "Rubric Score (0-100)",
     designConfig: {
@@ -130,8 +133,9 @@ export const PRESET_CATALOG = {
 
   polymer_res4: {
     id: "polymer_res4",
-    label: "Polymer 3D-Print 2^(4-1) Res IV",
+    label: "3D-print strength (2⁴⁻¹, two blocks)",
     linkedProtocolId: "FL-POLYMER-2026",
+    registeredOn: "2026-12-21",
     domainTag: "additive-manufacturing",
     responseLabel: "Tensile Strength (MPa)",
     designConfig: {
@@ -151,6 +155,41 @@ export const PRESET_CATALOG = {
     privateHypothesis: "Non-espresso pilot scenario: check whether nozzle heat + thin layers lift PETG tensile strength without spool-batch drift.",
     formulaY: (lv) => Number((44.5 + 3.1 * lv.A - 2.4 * lv.B - 1.1 * lv.C - 0.8 * lv.D + 1.2 * lv.A * lv.B).toFixed(2)),
   },
+
+  yates_potato: {
+    id: "yates_potato",
+    label: "Real data: 1933 potato trial, 7 plots missing",
+    linkedProtocolId: null,
+    domainTag: "field-trial",
+    responseLabel: "Infection intensity",
+    // Shown under the preset bar: provenance must travel with real data.
+    sourceNote: "Real published data. Potato tuber infection under nitrogen, phosphorus and potassium, from F. Yates (1933), Empire Journal of Experimental Agriculture 1, 129-142, via the agridat R package (MIT). This is 4 of the original 10 blocks (B05 to B08), chosen because they hold 7 of the 9 missing plots. The source does not say why they are missing. Row order follows the data file, not the field layout.",
+    designConfig: {
+      title: "2^3 Field Trial in 4 Blocks (Yates 1933 Subset)",
+      factors: 3,
+      fractionPower: 0,
+      replicates: 4,
+      blocks: 4,
+      seed: "yates-1933-b05-b08",
+    },
+    privateFactorMap: {
+      A: { name: "Nitrogen", low: "None", high: "Applied" },
+      B: { name: "Phosphorus", low: "None", high: "Applied" },
+      C: { name: "Potassium", low: "None", high: "Applied" },
+    },
+    privateHypothesis: "Published historical data; nothing here is confidential.",
+    // [run, N, P, K, y or null when missing, block]
+    exactRows: [
+      [1, -1, -1, -1, 3.34, 1], [2, 1, -1, -1, 3.29, 1], [3, -1, -1, 1, 2.94, 1], [4, -1, 1, -1, 4.49, 1],
+      [5, 1, -1, 1, 3.99, 1], [6, 1, 1, -1, 3.26, 1], [7, -1, 1, 1, 3.77, 1], [8, 1, 1, 1, null, 1],
+      [9, -1, -1, -1, 3.83, 2], [10, 1, -1, -1, 2.93, 2], [11, -1, -1, 1, 3.7, 2], [12, -1, 1, -1, 4.7, 2],
+      [13, 1, -1, 1, 3.48, 2], [14, 1, 1, -1, 3.28, 2], [15, -1, 1, 1, null, 2], [16, 1, 1, 1, null, 2],
+      [17, -1, -1, -1, 3.86, 3], [18, 1, -1, -1, null, 3], [19, -1, -1, 1, 3.82, 3], [20, -1, 1, -1, 3.86, 3],
+      [21, 1, -1, 1, 3.8, 3], [22, 1, 1, -1, null, 3], [23, -1, 1, 1, 3.2, 3], [24, 1, 1, 1, 3.85, 3],
+      [25, -1, -1, -1, 3.5, 4], [26, 1, -1, -1, 2.55, 4], [27, -1, -1, 1, 2.54, 4], [28, -1, 1, -1, null, 4],
+      [29, 1, -1, 1, 3.68, 4], [30, 1, 1, -1, null, 4], [31, -1, 1, 1, 3.47, 4], [32, 1, 1, 1, 3.36, 4],
+    ],
+  },
 };
 
 export function presetIds() {
@@ -168,22 +207,22 @@ export function buildPresetInstance(presetId) {
   if (spec.exactRows) {
     plan = generateFactorialPlan(spec.designConfig);
     // Replace runs with exact canonical order so Run 11 matches doe-paper Query #4 verbatim
-    runs = spec.exactRows.map(([id, A, B, C, y]) => {
+    runs = spec.exactRows.map(([id, A, B, C, y, block = 1]) => {
       const pad = String(id).padStart(2, "0");
       return {
         runId: `R${pad}`,
         blindCode: `BLIND-${pad}`,
         runOrder: id,
         stdOrder: id,
-        replicate: id <= 8 ? 1 : 2,
-        plannedBlock: 1,
-        block: 1,
+        replicate: Math.ceil(id / 2 ** spec.designConfig.factors),
+        plannedBlock: block,
+        block,
         plannedLevels: { A, B, C },
         actualLevels: { A, B, C },
-        status: "completed",
+        status: y === null ? "dropped" : "completed",
         y,
         origin: "planned",
-        note: id === 11 ? "Suspected sensor glitch" : "",
+        note: y === null ? "Missing in the source" : (id === 11 && spec.id === "glitch_outlier" ? "Suspected sensor glitch" : ""),
       };
     });
     plan = { ...plan, runs: runs.map((r) => ({ ...r, plannedLevels: { ...r.plannedLevels }, actualLevels: { ...r.actualLevels } })) };

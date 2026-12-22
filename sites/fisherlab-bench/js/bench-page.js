@@ -5,6 +5,7 @@ import { BenchStore } from "./bench-store.js";
 import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue, readableNumber, nextDecision } from "./workspace-view.js";
 import { MAX_BACKUP_BYTES, readWorkspaceBackup, serializeWorkspace } from "./workspace-backup.js";
 import { PRESET_CATALOG } from "./bench-presets.js";
+import { diagnosisAnswer, intervalText, repairLabel } from "./plain-language.js";
 import { ActionBridgeClient } from "../runtime/action-transport.js";
 
 class BenchPage {
@@ -60,8 +61,11 @@ class BenchPage {
       viewMode: this.store.viewMode,
       benchVersion: this.store.benchVersion,
       undoAvailable: this.store.undoStack.length > 0,
+      answer: diagnosisAnswer(diag),
       diagnosisSummary: {
         severity: diag.severity,
+        informationKeptPercent: diag.precision.informationKept,
+        intervalWidthVsPlan: diag.precision.ciWidthVsPlan,
         plannedCount: diag.plannedCount,
         usableCount: diag.usableCount,
         spoiledRunIds: diag.spoiledRunIds,
@@ -77,19 +81,10 @@ class BenchPage {
         unestimableTerms: diag.current.unestimableTerms,
         plannedRescueRunIds: diag.plannedRescueRunIds,
         measuredCount: diag.measuredCount,
-        measuredOnlyDEfficiency: diag.measuredOnly?.dEfficiency ?? null,
-        decisionSummary: diag.decisionSummary,
       },
-      runs: this.store.runs.map((r) => ({
-        runId: r.runId,
-        blindCode: r.blindCode,
-        plannedBlock: r.plannedBlock,
-        block: r.block,
-        status: r.status,
-        origin: r.origin,
-        measurementRecorded: r.status === "completed" && Number.isFinite(r.y),
-        levels: r.actualLevels,
-      })),
+      // One short line per run keeps the assistant's context small.
+      runs: this.store.runs.map((r) => `${r.runId} B${r.block}${r.block === r.plannedBlock ? "" : ` (planned B${r.plannedBlock})`} `
+        + this.store.plan.factorCodes.map((c) => (r.actualLevels[c] > 0 ? "+" : "") + r.actualLevels[c]).join(",") + ` ${r.status}`),
       anonymousAuditPreview: auditPreview,
       lockedCommitmentSha256: this.store.lockedEnvelope?.commitmentSha256 ?? null,
       lastSealReceipt: this.store.lastSealReceipt,
@@ -135,6 +130,8 @@ class BenchPage {
 
   analyzeExperiment(args = {}) {
     const res = this.store.analyze(args);
+    const drawer = document.querySelector("#analysis-drawer");
+    if (drawer) drawer.open = true;
     this.renderAnalysisPanel(res);
     return res;
   }
@@ -314,7 +311,7 @@ class BenchPage {
         ? (receipt.verdict + " for this version.") : "Previous verdict is stale; audit the current version.")
       : this._auditActivity;
     const brief = nextDecision(proposal, this.store.buildAnonymousAuditSummary().protocolId,
-      budget.ok ? budget.value : null, target.ok ? target.value : null, audit);
+      budget.ok ? budget.value : null, target.ok ? target.value : null, audit, "information");
     this._decisionBrief = brief.ok ? brief.text : "";
     const measured = document.querySelector("#decision-measured");
     if (measured) measured.textContent = brief.ok ? brief.measuredLine : "";
@@ -361,13 +358,13 @@ class BenchPage {
     document.querySelector("#btn-sim-crisis")?.addEventListener("click", () => {
       this.store.simulateCrisis();
       this.render();
-      this.showWorkspaceFeedback("Simulation applied. Compare repairs to see what can be recovered.");
+      this.showWorkspaceFeedback("R03 is lost and R07 moved. Next, compare repairs.");
     });
 
     document.querySelector("#btn-drop-block2")?.addEventListener("click", () => {
       if (this.store.simulatePlannedBlockLoss(2).ok) {
         this.render();
-        this.showWorkspaceFeedback("Block 2 loss simulated. See the remaining rank, then open the repair options.");
+        this.showWorkspaceFeedback("Block 2 is lost. Next, compare repairs.");
         if (document.activeElement === document.body) this.moveWorkspaceFocus();
       }
     });
@@ -532,13 +529,15 @@ class BenchPage {
         if (out) {
           out.hidden = false;
           out.className = "bridge-result bridge-alert";
-          out.textContent = "No matching Registry protocol was sent. Open a registered preset or register the coded plan first.";
+          out.textContent = "This plan has no protocol ID yet, so nothing was sent. Seal it under your own ID in \"Seal your own plan\", then check again.";
         }
         return;
       }
       const regHost = new URL(target).host;
-      previewEl.textContent = "Send this coded summary to " + regHost + "? " + approval.preview
-        + ". No outcomes, factor names, or private notes will be sent.";
+      previewEl.textContent = "Send " + approval.rows.length + " coded rows to " + regHost
+        + "? Each row holds the run ID, block, coded settings and status. The plan's SHA-256 goes with them"
+        + (approval.planSource === "supplied" ? ", plus your sealed coded plan and its public title" : "")
+        + ". Measurements, factor names and private notes stay here. Summary: " + approval.preview + ".";
       card.hidden = false;
       document.querySelector("#btn-bridge-decline")?.focus();
     };
@@ -562,7 +561,7 @@ class BenchPage {
       if (out) {
         out.hidden = false;
         out.className = "bridge-result";
-        out.textContent = "Visitor declined cross-origin audit. Origin B was not contacted.";
+        out.textContent = "You declined. The Registry was not contacted.";
       }
     });
 
@@ -596,6 +595,7 @@ class BenchPage {
       const seq = ++this._auditSequence;
       const client = new ActionBridgeClient(bridgeUrl, "FisherLab Protocol Registry");
       try {
+        const envelope = await this.store.currentProtocolEnvelope();
         await client.connect(false);
         if (seq !== this._auditSequence) return;
         if (!isCurrentAuditApproval(approval, this.store, document.querySelector("#registry-partner-link")?.href)) {
@@ -608,15 +608,17 @@ class BenchPage {
           name: "audit_execution",
           args: {
             protocolId,
-            droppedRunIds: approval.dropped,
-            shiftedRuns: approval.shifted,
+            // Send what was done, not a list of losses: the Registry works out the differences itself.
+            reportedRuns: structuredClone(approval.rows),
+            reportedSha256: envelope.commitmentSha256,
+            ...(approval.planSource === "supplied" && { protocolEnvelopeJson: JSON.stringify(envelope) }),
           },
           requestId: "bench-audit-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
           slyData: {},
         });
         if (seq !== this._auditSequence) return;
         if (!res.ok) {
-          const text = `[Origin B Live Bridge Response — ${new URL(regHref).origin}]\nVerdict: ${res.verdict || "PROTOCOL_NOT_FOUND"}\n${res.reason || "Protocol ID was not found in the independent registry."}\n(Fail-closed: Origin B never substitutes another protocol.)`;
+          const text = `${new URL(regHref).host} did not verify this run sheet\n${res.reason || "The Registry does not hold this protocol."}\nCode: ${res.verdict || "PROTOCOL_NOT_FOUND"}`;
           this._lastAuditRecord = {
             benchVersion: auditBenchVersion,
             designKey: auditDesignKey,
@@ -628,8 +630,12 @@ class BenchPage {
           this.renderAuditResult();
           return;
         }
-        const okVerdict = res.verdict === "VERIFIED_COMPLETE" && res.modelStatus === "FULL_RANK";
+        const okVerdict = res.modelStatus === "FULL_RANK"
+          && ["VERIFIED_COMPLETE", "CONSISTENT_WITH_SUPPLIED_PLAN"].includes(res.verdict);
         const si = res.statisticalImpact;
+        const headline = okVerdict
+          ? (res.planSource === "supplied" ? "The run sheet matches the sealed plan you sent" : "The run sheet matches the registered plan")
+          : "The run sheet does not match the plan";
         const dEffLine = si
           ? (si.dEfficiencyComparable && si.reportedDEfficiency !== null
               ? `${si.reportedDEfficiency}%${si.dEfficiencyDrop !== null && si.dEfficiencyDrop > 0 ? ` (drop ${si.dEfficiencyDrop}%)` : ""}`
@@ -637,11 +643,11 @@ class BenchPage {
                   ? `N/A (unplanned block B${si.unplannedBlocks.join(",B")} — separate ${si.expandedBlockModel?.requiredRank}-col model: ${si.expandedBlockModel?.dEfficiency ?? "N/A"}%, not comparable)`
                   : "N/A (rank lost)"))
           : "";
-        const text = `[Origin B Live Bridge Response — ${new URL(regHref).origin} · Bench v${auditBenchVersion}]`
-          + `\nRun Compliance: ${res.runComplianceStatus || res.verdict} (${res.verdict})`
-          + (res.modelEstimabilityStatus ? `\nModel Estimability: ${res.modelEstimabilityStatus}` : "")
+        const text = headline
+          + `\nRuns: ${res.runComplianceStatus || res.verdict}`
           + `\n${res.summary}`
-          + (si ? `\nLocked Model Rank: ${si.reportedRank}/${si.requiredRank ?? si.baselineRank} (fullRank: ${si.fullRank}) | D-Efficiency: ${dEffLine}` : "");
+          + (si ? `\nModel: ${si.reportedRank} of ${si.requiredRank ?? si.baselineRank} terms estimable. D-efficiency per run: ${dEffLine}.` : "")
+          + `\nChecked by ${new URL(regHref).host} on ${res.reportedRowCount ?? 0} rows, run sheet v${auditBenchVersion}. Code: ${res.verdict}`;
         this._lastAuditRecord = {
           benchVersion: auditBenchVersion,
           designKey: auditDesignKey,
@@ -722,11 +728,6 @@ class BenchPage {
       : (this.store.presetId === "polymer_res4" && canLoseBlock2 && !diag.spoiledRunIds.length
         ? "Try losing all of Block 2, then compare the repair options."
         : "Edit a run, try a simulation, or compare the repair options.");
-    const workspaceRank = document.querySelector("#workspace-rank");
-    if (workspaceRank) {
-      workspaceRank.textContent = "Locked design: " + diag.current.rank + "/" + diag.current.requiredRank
-        + " terms estimable. " + diag.measuredCount + " measured responses.";
-    }
     this.renderKpiStrip(diag);
     this.renderDecisionBanner(diag);
     this.renderWorkspaceMode(diag, keepRunInputs);
@@ -758,8 +759,7 @@ class BenchPage {
     out.hidden = false;
     if (isStale) {
       out.className = "bridge-result bridge-stale";
-      out.textContent = `[HISTORICAL AUDIT — STALE · Bench changed from v${rec.benchVersion} to v${this.store.benchVersion}]\n`
-        + `This prior Registry verdict no longer reflects the active run-sheet. Click "Re-audit Current Bench" below.\n\n`
+      out.textContent = `Out of date: the run sheet changed after this check (v${rec.benchVersion}, now v${this.store.benchVersion}). Check it again below.\n\n`
         + rec.text;
       if (staleBar) staleBar.hidden = false;
     } else {
@@ -787,6 +787,11 @@ class BenchPage {
       bar.append(btn);
     }
 
+    const source = document.querySelector("#preset-source");
+    if (source) {
+      source.textContent = PRESET_CATALOG[this.store.presetId]?.sourceNote ?? "";
+      source.hidden = !source.textContent;
+    }
     const verEl = document.querySelector("#bench-version-pill");
     if (verEl) verEl.textContent = `Bench v${this.store.benchVersion} · ${this.store.plan.designFamily}`;
 
@@ -802,8 +807,8 @@ class BenchPage {
     if (toggleBtn) {
       toggleBtn.setAttribute("aria-expanded", String(this.store.viewMode === "repair_comparison"));
       toggleBtn.textContent = this.store.viewMode === "run_sheet"
-        ? "Switch to Repair Comparison Table"
-        : "Back to Run-Sheet Bench";
+        ? "Compare repairs"
+        : "Back to the run sheet";
     }
   }
 
@@ -816,22 +821,32 @@ class BenchPage {
       el.className = `kpi-val ${cls}`.trim();
     };
 
+    const note = (id, text) => {
+      const el = document.querySelector(id);
+      if (el) el.textContent = text;
+    };
+    const p = diag.precision;
+    const lost = !cur.fullRank;
     const sevClass = diag.severity === "intact" ? "ok" : (diag.severity === "degraded" ? "warn" : "bad");
-    const vifText = cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—");
-    const projectedTag = diag.measuredCount < diag.usableCount ? " projected" : "";
-    const dEffText = !cur.fullRank
-      ? "N/A (Rank Lost)"
-      : (diag.unplannedBlockAdded
-          ? "N/A (Unplanned Blk)"
-          : `${cur.dEfficiency}%${projectedTag}${diag.dEfficiencyDrop !== null && diag.dEfficiencyDrop > 0 ? ` (-${diag.dEfficiencyDrop}%)` : ""}`);
-    set("#kpi-rank", `${cur.rank} / ${cur.requiredRank}${cur.fullRank ? (diag.unplannedBlockAdded ? " (Locked)" : " (Full)") : " (LOST)"}`, cur.fullRank ? "ok" : "bad");
-    set("#kpi-deff", dEffText, sevClass);
-    set("#kpi-corr", `|cos| ${cur.maxPrimaryCorr} · VIF ${vifText}`, (!cur.fullRank || cur.maxPrimaryCorr > 0.2 || (cur.maxVif !== null && cur.maxVif > 1.2)) ? "bad" : "ok");
-    set("#kpi-status", diag.severity.toUpperCase().replace("_", " "), sevClass);
+    const projected = diag.measuredCount < diag.usableCount;
+    set("#kpi-rank", `${cur.rank} of ${cur.requiredRank}`, lost ? "bad" : "ok");
+    note("#kpi-rank-note", lost ? "Some effects can no longer be told apart" : "Every term in the original model");
+    set("#kpi-deff", p.informationKept === null ? "Not defined" : `${p.informationKept}%`, p.informationKept === null ? "bad" : (p.informationKept >= 99.5 ? "ok" : "warn"));
+    note("#kpi-deff-note", lost ? "Restore the lost terms first"
+      : `D-efficiency per run ${cur.dEfficiency}%${projected ? ". Counts planned rows not measured yet" : ""}`);
+    const wide = p.ciWidthVsPlan;
+    const widthText = lost ? "Unlimited" : (wide === null ? "No spare runs" : (Math.abs(wide - 1) < 0.005 ? "Same" : `${wide}×`));
+    set("#kpi-corr", widthText, lost || (wide !== null && wide > 1.5) ? "bad" : (wide !== null && wide > 1.005 ? "warn" : "ok"));
+    note("#kpi-corr-note", lost ? "No interval exists for lost terms"
+      : (wide === null ? "Too few runs to estimate noise" : `Width of 95% intervals. Max VIF ${cur.maxVif ?? "∞"}, ${p.residualDf} spare run${p.residualDf === 1 ? "" : "s"}`));
+    const statusText = { intact: "Intact", degraded: "Weakened", confounded: "Effects entangled", rank_deficient: "Effects lost" };
+    set("#kpi-status", statusText[diag.severity] ?? diag.severity, sevClass);
+    note("#kpi-status-note", `${diag.usableCount} of ${diag.plannedCount} planned runs usable, ${diag.measuredCount} measured`
+      + (diag.unplannedBlockAdded ? ". Some ran in an unplanned block" : ""));
     const measurements = document.querySelector("#measurement-summary");
     if (measurements) {
       const measuredRank = diag.measuredOnly ? `${diag.measuredOnly.rank}/${diag.measuredOnly.requiredRank}` : "not available";
-      measurements.textContent = `Responses recorded: ${diag.measuredCount}/${diag.usableCount} active runs. Measured-only locked rank: ${measuredRank}. The design cards above include active planned rows.`;
+      measurements.textContent = `${diag.measuredCount} of ${diag.usableCount} usable runs are measured. From measured runs alone you can estimate ${measuredRank} terms.`;
     }
 
     const relEl = document.querySelector("#defining-relation-line");
@@ -867,7 +882,7 @@ class BenchPage {
 
     const title = document.createElement("p");
     title.className = "decision-headline";
-    title.textContent = diag.current.rank + " of " + diag.current.requiredRank + " locked model terms are estimable in the current design.";
+    title.textContent = diag.current.rank + " of " + diag.current.requiredRank + " terms in the original model can still be estimated.";
     const status = document.createElement("p");
     const runsLost = diag.spoiledRunIds.length;
     const runList = diag.spoiledRunIds.length > 6
@@ -1066,7 +1081,7 @@ class BenchPage {
     this.renderDecisionBrief(proposal);
     const orderedStrategies = proposal.strategies.slice().sort((a, b) =>
       Number(b.restoresFullRank) - Number(a.restoresFullRank)
-      || a.runsToAdd - b.runsToAdd || b.dEfficiencyAfter - a.dEfficiencyAfter);
+      || Number(b.recommended) - Number(a.recommended) || a.runsToAdd - b.runsToAdd || b.dEfficiencyAfter - a.dEfficiencyAfter);
     const scope = document.querySelector("#repair-scope-hint");
     if (scope) {
       const blocks = proposal.searchScope.repairBlocks;
@@ -1111,7 +1126,6 @@ class BenchPage {
       summary.replaceChildren();
       const viable = orderedStrategies.filter((s) => s.restoresFullRank);
       const minimum = Math.min(...viable.map((s) => s.runsToAdd));
-      const highest = Math.max(...viable.map((s) => s.dEfficiencyAfter));
       const fewest = viable.filter((s) => s.runsToAdd === minimum);
       if (!orderedStrategies.length) {
         const fallback = document.createElement("p");
@@ -1125,31 +1139,48 @@ class BenchPage {
         const label = document.createElement("p");
         label.className = "option-label";
         const tags = [];
-        if (strategy.restoresFullRank && fewest.length < viable.length && strategy.runsToAdd === minimum) tags.push("Fewest planned runs");
-        if (strategy.restoresFullRank && viable.length > 1 && strategy.dEfficiencyAfter === highest
-          && viable.some((s) => s.dEfficiencyAfter < highest)) tags.push("Highest projected D-efficiency");
-        if (!strategy.restoresFullRank) tags.push("Rank not restored");
-        label.textContent = tags.join(" / ") || "Compared option";
+        const p = strategy.precision;
+        if (strategy.recommended) tags.push("Suggested");
+        if (strategy.restoresFullRank && fewest.length < viable.length && strategy.runsToAdd === minimum) tags.push("Fewest runs");
+        if (!strategy.restoresFullRank) tags.push("Does not bring the lost effects back");
+        label.textContent = tags.join(" · ") || "Alternative";
+        card.classList.toggle("is-recommended", Boolean(strategy.recommended));
         const heading = document.createElement("h4");
-        heading.textContent = strategy.name;
+        heading.textContent = repairLabel(strategy);
         const metric = document.createElement("p");
         metric.className = "option-metric";
-        metric.textContent = "+" + strategy.runsToAdd + " planned";
+        metric.textContent = `+${strategy.runsToAdd} run${strategy.runsToAdd === 1 ? "" : "s"}`;
+        const facts = document.createElement("dl");
+        facts.className = "option-facts";
+        const addFact = (name, value, tone = "") => {
+          const dt = document.createElement("dt");
+          dt.textContent = name;
+          const dd = document.createElement("dd");
+          dd.textContent = value;
+          if (tone) dd.className = tone;
+          facts.append(dt, dd);
+        };
+        if (strategy.restoresFullRank) {
+          addFact("Information kept", p?.informationKept == null ? "Not comparable" : `${p.informationKept}%`);
+          addFact("95% intervals", intervalText(p), p?.ciWidthVsPlan > 1.5 ? "bad" : "");
+          addFact("Spare runs for noise", String(p?.residualDf ?? "Not comparable"), p?.residualDf < 2 ? "bad" : "");
+          addFact("D-efficiency per run", `${strategy.dEfficiencyAfter}%`);
+        }
         const note = document.createElement("p");
         note.className = "hint";
-        note.textContent = strategy.restoresFullRank
-          ? "Full rank; " + strategy.dEfficiencyAfter + "% projected D-efficiency"
-          : "Still rank-deficient; no comparable D-efficiency";
+        note.textContent = strategy.id === "exact_rerun"
+          ? "Find the cause first. If those settings caused the failure, repeating them can fail again."
+          : (strategy.id === "d_optimal_rescue" ? "Best of a limited search, not a proven optimum." : "Repeats existing runs with one factor reversed.");
         const apply = document.createElement("button");
         apply.type = "button";
-        apply.className = strategy.restoresFullRank && strategy.runsToAdd === minimum ? "primary-btn" : "ghost-btn";
+        apply.className = strategy.recommended ? "primary-btn" : "ghost-btn";
         apply.disabled = !strategy.restoresFullRank;
         apply.textContent = strategy.restoresFullRank
-          ? "Apply +" + strategy.runsToAdd + " planned runs"
-          : "Cannot restore rank";
+          ? "Add to run sheet"
+          : "Not usable here";
         apply.setAttribute("aria-label", strategy.restoresFullRank
-          ? "Apply +" + strategy.runsToAdd + " planned runs: " + strategy.name
-          : strategy.name + " cannot restore rank");
+          ? "Add to run sheet: " + repairLabel(strategy) + ", " + strategy.runsToAdd + " runs"
+          : repairLabel(strategy) + " does not bring the lost effects back");
         apply.addEventListener("click", () => {
           const result = this.store.applyRepair({ strategyId: strategy.id });
           this.render();
@@ -1158,7 +1189,7 @@ class BenchPage {
             : result.reason);
           this.moveWorkspaceFocus();
         });
-        card.append(label, heading, metric, note, apply);
+        card.append(label, heading, metric, facts, note, apply);
         if (strategy.targetAliasWorsened) {
           const alias = document.createElement("p");
           alias.className = "hint foldover-note";
@@ -1192,7 +1223,7 @@ class BenchPage {
     for (const s of orderedStrategies) {
       const th = document.createElement("th");
       th.scope = "col";
-      th.textContent = s.name;
+      th.textContent = repairLabel(s);
       hRow.append(th);
     }
     thead.append(hRow);
@@ -1202,7 +1233,10 @@ class BenchPage {
     const rows = [
       ["Additional Runs Needed (Planned, y Pending)", "0", ...orderedStrategies.map((s) => `+${s.runsToAdd} planned (Total ${s.totalRunsAfter})`)],
       [expanded ? "Full Rank Estimable (Expanded Model)" : "Full Rank Estimable (Locked Model)", cur.fullRank ? `Yes (${cur.rank}/${cur.requiredRank})` : `NO (${cur.rank}/${cur.requiredRank} LOST)`, ...orderedStrategies.map((s) => (s.restoresFullRank ? (cur.fullRank ? "Yes (Maintained)" : "Yes (Restored)") : "No"))],
-      ["Projected D-Efficiency (%)", cur.fullRank ? `${cur.dEfficiency}%` : "N/A (Rank Lost)", ...orderedStrategies.map((s) => (s.restoresFullRank ? `${s.dEfficiencyAfter}%` : "N/A (Rank Lost)"))],
+      ["Information Kept vs Original Plan", expanded ? "Not comparable" : (proposal.diagnosis.precision.informationKept === null ? "N/A (Rank Lost)" : proposal.diagnosis.precision.informationKept + "%"), ...orderedStrategies.map((s) => (s.precision?.informationKept == null ? "N/A" : s.precision.informationKept + "%"))],
+      ["95% Interval Width vs Plan (Same Noise)", expanded ? "Not comparable" : intervalText(proposal.diagnosis.precision), ...orderedStrategies.map((s) => intervalText(s.precision))],
+      ["Spare Runs for Noise (Residual df)", String(proposal.diagnosis.precision.residualDf ?? "N/A"), ...orderedStrategies.map((s) => String(s.precision?.residualDf ?? "N/A"))],
+      ["Projected D-Efficiency per Run (%)", cur.fullRank ? `${cur.dEfficiency}%` : "N/A (Rank Lost)", ...orderedStrategies.map((s) => (s.restoresFullRank ? `${s.dEfficiencyAfter}%` : "N/A (Rank Lost)"))],
       ["Projected Max VIF (Lower = Better)", cur.infiniteVif ? "∞" : String(cur.maxVif ?? "—"), ...orderedStrategies.map((s) => (s.maxVifAfter === null ? "∞" : String(s.maxVifAfter)))],
       ["Projected Max Block Column |cos|", String(cur.maxBlockConfounding ?? 0), ...orderedStrategies.map((s) => String(s.maxBlockConfoundingAfter ?? 0))],
       ["Projected Max Primary Column |cos|", String(cur.maxPrimaryCorr), ...orderedStrategies.map((s) => String(s.maxPrimaryCorrAfter))],
@@ -1704,7 +1738,10 @@ class BenchPage {
     }
 
     const boundary = this.store.buildAnonymousAuditSummary();
-    preview.textContent = `Outbound peer request (${boundary.requestPreview.length}/140 chars):\n"${boundary.requestPreview}"\nStripped local sly_data: ${boundary.privateFieldsStripped.length} private fields stay in browser.`;
+    preview.textContent = (boundary.isRegistered
+      ? `${this.store.runs.length} rows: run ID, block, coded settings, status\nSHA-256 of the plan${boundary.planSource === "supplied" ? " and the sealed plan itself" : ""}\nSummary: ${boundary.requestPreview}`
+      : "Nothing can be sent yet: this plan has no protocol ID. Seal it first.")
+      + `\nStays here: ${boundary.privateFieldsStripped.length} private fields and all measurements`;
   }
 
   renderSealCard(resetDefaults = false) {

@@ -1,28 +1,26 @@
-# FisherLab: what can your experiment still tell you?
+# FisherLab in three minutes
 
-**Use the synthetic Polymer example.** A failed print batch takes four of eight runs away. FisherLab shows which conclusions are no longer supported, compares how to regain estimability, and asks a second origin to check the missing runs against the coded plan.
+No account, key or AI model is needed for steps 1 to 4.
 
-## Judge walkthrough (no account, key, or model call)
+1. Open [FisherLab Bench](https://fisherlab-bench.pages.dev/) and click **Try the failed print batch**, then **Lose all of Block 2**. Six estimable terms become **3 of 6**.
+2. Click **Compare repairs**. **+3 runs** brings all six back but keeps 79.4% of the planned information, with 95% intervals **3.62 times** as wide as planned. **+4 runs** restores the plan. D-efficiency per run (90.71%) hides that difference, so both are shown.
+3. Click **Check on Protocol Registry** and approve. The second site receives coded rows and finds R05 to R08 itself.
+4. Try to fool it. Choose **Build a custom factorial design**, then seal it as `FL-COFFEE-2026`: refused, because that ID belongs to another plan. Seal it under your own ID and check it: unmeasured runs are reported as such. Clear a measurement in the espresso example and check again: no green result.
+5. Click a sample question in **Ask the assistant to do it**. Without a key the demo model has a daily limit; you can add your own key in AI model settings.
+6. Load **Real data: 1933 potato trial**. Seven of 32 plots are missing in the published source.
 
-1. Open [FisherLab Bench](https://fisherlab-bench.pages.dev/). Select **Polymer 3D-Print 2^(4-1) Res IV** and click **Simulate: Lose Entire Block 2**. Locked rank drops from **6/6 to 3/6**; D-efficiency is unavailable. The unchanged model is the important part.
-2. Click **Switch to Repair Comparison Table**. **Composite +3** gets back to 6/6 with **90.71% projected D-efficiency / VIF 1.286**. **Exact +4** gets back to 6/6 with **100% / VIF 1**. Foldover cannot regain rank here. Choose the +3 plan if limited to three prints, or +4 if the fourth print is affordable and higher projected efficiency matters.
-3. Without applying either option, click **Verify Live on Protocol Registry (Origin B, Zero-Key)** and allow the consent card. The Registry reports **R05–R08 missing** and **locked rank 3/6** independently of the Bench display. It audits in a second web origin; it is not a second institution. No outcome y, descriptive factor name or private note is needed by this audit.
-4. From the comparison table, apply +3 if you want to see the three **planned, unmeasured** rows. Undo returns to the damaged sheet. After a change or Undo the prior audit is historical until refreshed.
+## What to know
 
-## Evidence, separated by version
+- Run reports are self-declared and both sites are ours. This is a consistency check, not proof of honesty.
+- The ledger holds four example plans. A plan you seal is sent with the request and is not stored there.
+- Except for the 1933 trial, all data is synthetic. The [pilot](PILOT_PROTOCOL.md) has not been run.
+- Stage 1 results are listed per release in [CHECKER_EVIDENCE.md](CHECKER_EVIDENCE.md). A result never covers a later build.
 
-- **Observed public r2771829 (22 December 2026, 04:10 WIB):** [Bench build 958c33a6](https://958c33a6.fisherlab-bench.pages.dev/) and [Registry build 56f70559](https://56f70559.fisherlab-registry.pages.dev/) passed P1–P6 in the [official checker at 59efd7299d35](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md), with exit 0 on each. P2 used the publisher-funded router (HTTP 200); the Otari BYOK path was not tested. Grounded actions and consent are the checker's scripted tests.
-- **Later candidate:** adds bounded repair across available original blocks, measured-response status, revision-aware Lab B comparisons, clearer Registry simulation and CSV handling, and judge-facing evidence. Do not use the r2771829 result as evidence for a later release; check that release separately.
-- **Reproducibility:** [public source and ZIP](https://fisherlab-bench.pages.dev/code/). In an extracted repro folder (Node 22+, no npm install), run:
+## Reproduce
 
-    ~~~text
-    node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/protocol-registry/tests/registry.test.mjs
-    node scripts/eval_benchmarks.mjs
-    ~~~
+Download the ZIP from [/code/](https://fisherlab-bench.pages.dev/code/), extract it, and with Node 22 or later run:
 
-    The **12 browser checks**, unit suite, and **28 labeled benchmark cases** overlap; do not add their counts. Browser checks are not the official checker. See [checker evidence by release](CHECKER_EVIDENCE.md) for separate historical verdicts. Raw runner logs are retained separately and not packaged.
-- **Impact, not yet measured:** the +3 versus +4 example is a simulated design comparison, not one fewer print actually run in a lab. The spreadsheet pilot packet is ready. No participant has been tested.
-
-## Before submission
-
-Judges can decide without opening either site. Put the **3/6 → 6/6, three vs. four additional runs** decision in the opening text, browser footage and at least one genuine screenshot. Record and narrate the browser demo yourself, keep it **under two minutes**, publish it on YouTube, and include English materials or an English translation. Do not list or upload an unrecorded video. Keep both public origins accessible through judging. See the [official rules](https://cognizant-agenticweb.devpost.com/rules) and [submission page](https://cognizant-agenticweb.devpost.com/).
+~~~text
+node --test packages/doe-repair-core/test/core.test.mjs sites/fisherlab-bench/tests/bench.test.mjs sites/fisherlab-bench/tests/audit-honesty.test.mjs sites/protocol-registry/tests/registry.test.mjs
+node scripts/eval_benchmarks.mjs
+~~~

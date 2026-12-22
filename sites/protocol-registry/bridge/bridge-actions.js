@@ -71,11 +71,35 @@ export function registerActions(actions) {
           maxLength: 40,
           description: "Registered protocol ID to audit against, such as FL-COFFEE-2026 or FL-SCREEN-73.",
         },
+        reportedRuns: {
+          type: "array",
+          minItems: 1,
+          maxItems: 600,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["runId", "block", "status", "levels"],
+            properties: {
+              runId: { type: "string", minLength: 2, maxLength: 16 },
+              block: { type: "integer", minimum: 1, maximum: 8 },
+              status: { type: "string", enum: ["planned", "completed", "spoiled", "dropped"] },
+              levels: { type: "array", minItems: 2, maxItems: 7, items: { type: "number", minimum: -3, maximum: 3 }, description: "Coded settings actually used, in factorCodes order." },
+              origin: { type: "string", enum: ["planned", "repair"] },
+            },
+          },
+          description: "Every row of the run sheet. Preferred: the Registry finds missing, moved and off-target runs itself.",
+        },
+        protocolEnvelopeJson: {
+          type: "string",
+          minLength: 100,
+          maxLength: 65536,
+          description: "Page-to-page use only: a sealed coded plan as JSON, for a plan that is not in the ledger.",
+        },
         droppedRunIds: {
           type: "array",
           maxItems: 32,
           items: { type: "string", minLength: 2, maxLength: 16 },
-          description: "Optional list of missing or dropped run IDs such as ['R03'].",
+          description: "Without reportedRuns: run IDs that were not completed, exactly as planned, such as ['R03']. Unknown IDs are refused; [] means none.",
         },
         shiftedRuns: {
           type: "array",
@@ -101,7 +125,7 @@ export function registerActions(actions) {
     },
     execute: async (args) => {
       const store = await freshStore();
-      return store.auditExecution(args);
+      return store.auditExecution({ ...args, requireReport: true });
     },
   });
 
