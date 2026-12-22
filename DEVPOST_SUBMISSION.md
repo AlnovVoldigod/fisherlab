@@ -1,6 +1,6 @@
 # FisherLab: repair a broken experiment
 
-**Draft. Submit only after the new release is deployed, the official checker passes on it, and the video and screenshot show that release.**
+**Draft. Release `0903a30` is deployed and passes the official checker. Before submitting: add the video, and check that the assistant answers with a real model.**
 
 ## Tagline
 
@@ -60,6 +60,6 @@ Without a key: Llama 3.3 70B on Cloudflare Workers AI, paid for by us, with a da
 - Second site (Registry): https://fisherlab-registry.pages.dev/
 - Source, tests and evidence: https://fisherlab-bench.pages.dev/code/
 - Video: *add the public YouTube link*
-- Screenshot: *add one real screenshot of the repair comparison*
+- Screenshot: upload `submission/screenshots/1-repair-comparison.png` (live site, 22 December 2026)
 
 Search terms: design of experiments, factorial experiment, missing runs, reproducibility, preregistration, open agentic web, multi-agent, Neuro SAN, consent, 3D printing.

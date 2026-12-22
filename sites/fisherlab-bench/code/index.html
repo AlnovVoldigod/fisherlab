@@ -50,7 +50,7 @@
       <h1 id="judge-title">Four runs lost. What can the experiment still tell you?</h1>
       <p>FisherLab keeps the preregistered model fixed when runs go missing. Compare a recovery plan before spending another print run, then check the missing runs on a second site without sending factor names or outcomes.</p>
       <p>Official Stage 1 results below belong only to the builds they name.</p>
-      <p><a href="#stage1-091fb9c">Official Stage 1 results for release 091fb9c</a></p>
+      <p><a href="#stage1-0903a30">Official Stage 1 results for the current release, 0903a30</a></p>
       <ol class="judge-steps">
         <li>Open the <a href="../?preset=polymer_res4">3D-print example in Bench</a> and click <strong>Lose all of Block 2</strong>. Six estimable terms become <strong>3 of 6</strong>.</li>
         <li>Click <strong>Compare repairs</strong>. <strong>+3 runs</strong> brings all six back but keeps 79.4% of the planned information, with 95% intervals <strong>3.62 times</strong> as wide as planned. <strong>+4 runs</strong> restores the plan. The per-run D-efficiency of 90.71% hides that difference.</li>
@@ -59,8 +59,19 @@
       <p><a href="./files/JUDGE_HANDOFF.md">Full judge instructions and evidence notes</a> · <a href="./files/PILOT_PROTOCOL.md">Spreadsheet pilot protocol</a>. The repro ZIP includes the input CSVs and scorecard template. No pilot result has been measured.</p>
     </section>
 
+    <section class="panel judge-evidence" aria-labelledby="stage1-0903a30">
+      <h2 id="stage1-0903a30">Official Stage 1: release <code>0903a30</code></h2>
+      <p>22 December 2026, 14:43 UTC. The unmodified checker (revision <code>59efd7299d35</code>) returned <strong>P1 to P6 PASS, exit 0</strong> on both production sites.</p>
+      <ul>
+        <li><a href="https://bf73fcb8.fisherlab-bench.pages.dev/">Bench build tested (bf73fcb8)</a></li>
+        <li><a href="https://ff849602.fisherlab-registry.pages.dev/">Registry build tested (ff849602)</a></li>
+        <li>Publisher router: Worker version <code>94fae613</code></li>
+      </ul>
+      <p><strong>P2 passed on the router's quota message, not on a model answer:</strong> the free daily allowance was used up. Assistant replies from a real model and BYOK have not been checked on this release.</p>
+    </section>
+
     <section class="panel judge-evidence" aria-labelledby="stage1-091fb9c">
-      <h2 id="stage1-091fb9c">Official Stage 1: release <code>091fb9c</code></h2>
+      <h2 id="stage1-091fb9c">Earlier Stage 1 record: release <code>091fb9c</code></h2>
       <p>22 December 2026, 14:23 UTC. The unmodified checker (revision <code>59efd7299d35</code>) returned <strong>P1 to P6 PASS, exit 0</strong> on both production sites.</p>
       <ul>
         <li><a href="https://e5d79c04.fisherlab-bench.pages.dev/">Bench build tested (e5d79c04)</a></li>

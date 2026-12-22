@@ -2,9 +2,21 @@
 
 This is an operator summary, not checker output. It does not announce a PASS for any unlisted build.
 
-## Changes after 091fb9c: not checked yet
+## Current release 0903a30: 2026-12-22 14:43 UTC / 22 December 21:43 WIB
 
-Source newer than `091fb9c` adds notes to the analysis panel and shows what the assistant changed. It also updates the unmodified reference runtime to upstream revision `a54a1e4`. No official Stage 1 result exists for it until it is listed here.
+The official checker (unmodified `59efd7299d35`, Chrome 159, Ubuntu WSL2) tested the production HTTPS URLs. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**.
+
+| Target | Build tested | Cloudflare ID |
+|---|---|---|
+| [Bench](https://fisherlab-bench.pages.dev/) | [bf73fcb8](https://bf73fcb8.fisherlab-bench.pages.dev/) | `bf73fcb8-f89f-49ad-aaa7-dce6a333aeac` |
+| [Registry](https://fisherlab-registry.pages.dev/) | [ff849602](https://ff849602.fisherlab-registry.pages.dev/) | `ff849602-d46a-4a0a-a1af-e9d55c777bfd` |
+| Publisher router (Worker) | version 94fae613 (unchanged) | `94fae613-0fbc-4045-a71c-5448aabd0620` |
+
+- **P2 passed on a quota message, not on a model answer.** The router answered HTTP 200 with "Today's free demo allowance is used up". Assistant replies from a real model have not been checked on this release.
+- **What changed since `091fb9c`:** the reference runtime was updated, unmodified, to upstream revision `a54a1e4`; the analysis panel states when too few runs make its tests unreliable; the page shows what the assistant changed.
+- **Partner checks:** Bench to `trial_desk`, Bench to Registry and Registry to Bench returned OK (exit 0). The last two carry the `.html` redirect WARNING.
+- **Live security checks:** 16 PASS, 0 FAIL. Otari BYOK was not tested.
+- This record was added afterwards in a documentation-only Bench update with a different deployment ID.
 
 ## Release 091fb9c: 2026-12-22 14:23 UTC / 22 December 21:23 WIB
 
