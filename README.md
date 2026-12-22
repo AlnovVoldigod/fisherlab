@@ -78,7 +78,7 @@ node scripts/configure_origins.mjs \
 - The page's own calculations run in the browser and need no key.
 - The Registry check sends coded rows (run ID, block, coded settings, status) and the plan's SHA-256, plus the sealed plan if it is your own. It sends no measurements, factor names or notes.
 - Without a key, chat messages and the results the agents read, which can include measurements, go to our demo router (`@cf/meta/llama-3.3-70b-instruct-fp8-fast` on Cloudflare Workers AI) with per-visitor and shared limits. With your own key they go to your provider; the default is Mozilla Otari with `alibaba/qwen3.8-flash`. A visitor's key is never sent to our router.
-- Local `sly_data` factor labels and private hypothesis notes are never included in partner calls or preregistration envelopes.
+- Factor names and private hypothesis notes stay in this browser and are never included in partner calls or preregistration envelopes.
 - **Workspace backup** is an explicit local JSON download of the active Bench, including measurements and private labels in readable text. It is not auto-saved or uploaded by FisherLab. Keep it private. Restoring that file does not send partner requests or restore an old audit as current. The separate blinded replication CSV contains the original coded schedule, not the current worksheet.
 - Bench ANOVA uses measured rows in the original planned blocks. The full set of two-factor interactions is included automatically on supported small designs only when jointly estimable in that scope. Constant responses do not define R²; saturated or numerically exact fits do not supply p-values.
 - When testing locally with your own key, delete the saved setup under **Advanced settings (optional)** and close the tab when done.

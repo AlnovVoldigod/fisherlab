@@ -949,7 +949,7 @@ class BenchPage {
       th.scope = "col";
       th.textContent = h;
       if (this.store.privateFactorMap[h]) {
-        th.title = `Local sly_data: ${this.store.privateFactorMap[h].name} (${this.store.privateFactorMap[h].low} / ${this.store.privateFactorMap[h].high})`;
+        th.title = `Kept in this browser only: ${this.store.privateFactorMap[h].name} (${this.store.privateFactorMap[h].low} / ${this.store.privateFactorMap[h].high})`;
       }
       hr.append(th);
     }
@@ -1431,6 +1431,9 @@ class BenchPage {
     if (res.inferenceStatus === "no-residual-df") {
       addNote("There are no residual degrees of freedom. Effects are estimates only; F-tests, p-values and outlier flags are unavailable."
         + (res.lenth?.pse > 0 ? " Lenth PSE is exploratory, not a p-value." : ""));
+      if (res.lenth?.orthogonal === false) {
+        addNote("The effect estimates are correlated in this run set, so the Lenth screen is less reliable than usual.");
+      }
     } else if (res.inferenceStatus === "numerically-exact-fit") {
       addNote("The fit is exact to numerical precision. Do not treat roundoff in RMSE as measured noise; no F-tests or outlier flags are shown.");
     } else if (res.inferenceStatus === "unavailable") {
@@ -1487,6 +1490,10 @@ class BenchPage {
         alert.textContent += ` Without ${res.withoutOutliers.removedRunIds.join(", ")}, RMSE is ${readableNumber(res.withoutOutliers.afterRmse)} (all runs: ${readableNumber(res.rmse)}).`;
       }
       box.append(alert);
+    } else if (res.inferenceStatus === "available") {
+      addNote(res.residual.df < 2
+        ? "Too few spare runs to test for outliers."
+        : "No run is flagged as an outlier. With few runs this test can miss a bad one, so this does not show the data are clean.");
     }
   }
 

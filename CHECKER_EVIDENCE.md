@@ -2,11 +2,25 @@
 
 This is an operator summary, not checker output. It does not announce a PASS for any unlisted build.
 
-## Next release: not checked yet
+## Changes after 091fb9c: not checked yet
 
-The code after `afd5289` changes the audit contract, the repair metrics, the page layout and the router's answers. No official Stage 1 result exists for it. Every PASS below belongs to the older builds it names.
+Source newer than `091fb9c` adds notes to the analysis panel and shows what the assistant changed. No official Stage 1 result exists for it until it is listed here.
 
-## Current release afd5289: 2026-12-22 12:44 UTC / 22 December 19:44 WIB
+## Release 091fb9c: 2026-12-22 14:23 UTC / 22 December 21:23 WIB
+
+The official checker (unmodified `59efd7299d35`, Chrome 159, Ubuntu WSL2) tested the production HTTPS URLs. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**.
+
+| Target | Build tested | Cloudflare ID |
+|---|---|---|
+| [Bench](https://fisherlab-bench.pages.dev/) | [e5d79c04](https://e5d79c04.fisherlab-bench.pages.dev/) | `e5d79c04-5e2d-4fe4-8980-ae5a396bfc42` |
+| [Registry](https://fisherlab-registry.pages.dev/) | [8cdd2ab2](https://8cdd2ab2.fisherlab-registry.pages.dev/) | `8cdd2ab2-2189-4cfd-95fc-182fd81200d3` |
+| Publisher router (Worker) | version 94fae613 | `94fae613-0fbc-4045-a71c-5448aabd0620` |
+
+- **P2 passed on a quota message, not on a model answer.** The router answered HTTP 200 with "Today's free demo allowance is used up". Assistant replies from a real model have not been checked on this release.
+- **Partner checks:** Bench to `trial_desk`, Bench to Registry and Registry to Bench returned OK (exit 0). The last two carry the `.html` redirect WARNING.
+- Otari BYOK was not tested.
+
+## Earlier release afd5289: 2026-12-22 12:44 UTC / 22 December 19:44 WIB
 
 The official checker tested the production HTTPS URLs below. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**, with no FAIL, no WARN and no rejected tool names.
 

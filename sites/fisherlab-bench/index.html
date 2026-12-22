@@ -111,7 +111,7 @@
             </label>
             <label>Seed <input name="seed" value="my-lab-2027" maxlength="48"></label>
           </div>
-          <label>Private Local Factor Names (comma-separated, kept in browser <code>sly_data</code> only)
+          <label>Private Local Factor Names (comma-separated, kept in this browser only)
             <input name="privateLabels" placeholder="e.g., Catalyst Ratio, Oven Temp, Dwell Time, Nozzle Pressure" maxlength="200">
           </label>
           <p id="custom-design-error" class="error-line" role="alert"></p>
@@ -335,7 +335,7 @@
       <section class="drawer-section" aria-labelledby="anova-heading">
         <div class="panel-head">
           <h2 id="anova-heading">Type-III Blocked ANOVA &amp; Outlier Forensics</h2>
-          <span class="hint">Bonferroni R-student + Cook's D</span>
+          <span class="hint">Flags a run at Bonferroni p &lt; 0.05, or by our own rule of thumb (Cook's D &ge; 0.85 with |R-student| &ge; 3.5)</span>
         </div>
         <div id="anova-box"></div>
       </section>

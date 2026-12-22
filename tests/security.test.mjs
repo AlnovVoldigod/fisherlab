@@ -846,3 +846,27 @@ test("Router quota: allocation errors say so with status 200, other errors stay 
   assert.match(capped[1], /allowance is used up/);
   assert.equal(calls, 0);
 });
+
+// Local writes run without a consent card, so the page itself must say what the assistant changed.
+test("The Bench reports every assistant write with its arguments", async () => {
+  const { registerActions } = await import("../sites/fisherlab-bench/site-actions.js");
+  const { App } = await import("../sites/fisherlab-bench/js/bench-page.js");
+  const local = {};
+  registerActions({ register: (a) => { local[a.name] = a; } });
+  const notices = [];
+  let ok = true;
+  const before = App.page;
+  App.page = {
+    toggleComparisonView: () => (ok ? { ok, viewMode: "run_sheet" } : { ok, reason: "refused" }),
+    showWorkspaceFeedback: (m) => notices.push(m),
+    store: { undoStack: [1] },
+  };
+  try {
+    local.toggle_comparison_view.execute({ mode: "run_sheet" });
+    ok = false;
+    local.toggle_comparison_view.execute({ mode: "run_sheet" });
+  } finally {
+    App.page = before;
+  }
+  assert.deepEqual(notices, ["Assistant: switched the view (mode run_sheet). Undo is available."]);
+});

@@ -288,6 +288,9 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
   if (fit.dfResid === 0 && terms.every((term) => !term.kind.startsWith("block"))) {
     const nonBlockEffects = anovaRows.filter((r) => Number.isFinite(r.effectEstimate));
     lenth = computeLenthPSE(nonBlockEffects.map((r) => r.effectEstimate));
+    // Lenth assumes uncorrelated estimates, which lost or off-target runs can break.
+    if (lenth) lenth.orthogonal = terms.every((_, j) => terms.every((__, k) => k <= j
+      || Math.abs(X.reduce((sum, row) => sum + row[j] * row[k], 0)) < 1e-9));
     if (lenth && lenth.pseEstimate > 0) {
       for (const row of nonBlockEffects) {
         row.lenthRatio = roundNum(Math.abs(row.effectEstimate) / lenth.pseEstimate, 2);
@@ -296,7 +299,9 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
     }
   }
 
-  // Outlier & influence forensics using exact Bonferroni-adjusted R-student test
+  // Outlier & influence forensics using exact Bonferroni-adjusted R-student test.
+  // The second condition (Cook's D >= 0.85 with |R-student| >= 3.5) is this project's
+  // own rule of thumb for single-run glitches, not a published test.
   const runDiagnostics = fit.diagnostics.map((d, idx) => {
     const run = effectiveRuns[idx];
     const extP = d.externalStud !== null && fit.dfResid > 1

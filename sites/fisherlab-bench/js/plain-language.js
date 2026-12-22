@@ -48,6 +48,8 @@ export function repairAnswer(proposal) {
   const others = viable.filter((s) => s !== pick).map(repairSentence);
   return `${diagnosisAnswer(proposal.diagnosis)} Suggested repair: ${repairSentence(pick)}.`
     + (others.length ? ` Alternatives: ${others.join("; ")}.` : "")
+    + (pick.id === "exact_rerun" && proposal.diagnosis.spoiledRunIds.length
+      ? " If those settings caused the loss, repeating them can fail again." : "")
     + " These are projections until the new runs are measured.";
 }
 
@@ -127,6 +129,7 @@ export function assistantAnalysisResult(result) {
   return {
     ok: true,
     answer: `${outlier} Largest main effects: ${size}.`
+      + (result.lenth?.orthogonal === false ? " The estimates are correlated here, so the Lenth screen is less reliable." : "")
       + (result.residual.df === 0 ? " No p-values are possible because there are no spare runs to estimate noise." : ""),
     measuredRuns: result.completedCount, residualDf: result.residual.df, rmse: result.rmse, effects,
     outliers: result.flaggedOutliers.map((x) => ({ runId: x.runId, y: x.y, fitted: x.fitted, cooksD: x.cooksD, rStudent: x.externalStud, bonferroniP: x.bonferroniP })),

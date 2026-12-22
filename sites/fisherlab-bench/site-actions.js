@@ -8,6 +8,15 @@ import {
   assistantAnalysisResult, assistantApplyResult, assistantDesignResult, assistantMarkResult, assistantRepairResult,
 } from "./js/plain-language.js";
 
+// Writes run without a consent card, so the page states what changed and with which arguments.
+function announce(label, args, result) {
+  if (!result.ok) return result;
+  const detail = Object.entries(args).map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(" ") : v}`).join(", ");
+  App.page.showWorkspaceFeedback?.(`Assistant: ${label} (${detail}).`
+    + (App.page.store?.undoStack?.length ? " Undo is available." : ""));
+  return result;
+}
+
 export function registerActions(actions) {
   actions.register({
     name: "get_bench_state",
@@ -37,7 +46,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => assistantDesignResult(App.page.loadPreset(args.presetId)),
+    execute: (args) => assistantDesignResult(announce("loaded an example", args, App.page.loadPreset(args.presetId))),
   });
 
   actions.register({
@@ -81,7 +90,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => assistantDesignResult(App.page.createCustomDesign(args)),
+    execute: (args) => assistantDesignResult(announce("built a design", args, App.page.createCustomDesign(args))),
   });
 
   actions.register({
@@ -131,7 +140,7 @@ export function registerActions(actions) {
       },
     },
     execute: (args) => {
-      const result = App.page.markRunEvent(args);
+      const result = announce("changed a run", args, App.page.markRunEvent(args));
       return assistantMarkResult(result, result.ok ? App.page.store.computeRepairProposal() : null);
     },
   });
@@ -178,7 +187,7 @@ export function registerActions(actions) {
       },
     },
     execute: (args) => {
-      const result = App.page.toggleComparisonView(args.mode);
+      const result = announce("switched the view", args, App.page.toggleComparisonView(args.mode));
       return result.ok ? { ok: true, viewMode: result.viewMode } : result;
     },
   });
@@ -199,7 +208,7 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => assistantApplyResult(App.page.applyRepair(args)),
+    execute: (args) => assistantApplyResult(announce("added repair runs", args, App.page.applyRepair(args))),
   });
 
   actions.register({

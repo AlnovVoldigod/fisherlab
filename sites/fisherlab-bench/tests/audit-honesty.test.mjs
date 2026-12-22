@@ -7,6 +7,7 @@ import { auditApprovalFor } from "../js/workspace-view.js";
 import { registerActions as registerRegistry } from "../../protocol-registry/bridge/bridge-actions.js";
 import { registerActions as registerBench } from "../bridge/bridge-actions.js";
 import { validateData } from "../runtime/actions.js";
+import { analyzeExperiment } from "../js/core/analysis.mjs";
 import {
   assistantAnalysisResult, assistantMarkResult, assistantRepairResult, repairAnswer,
 } from "../js/plain-language.js";
@@ -200,4 +201,22 @@ test("Assistant results are short, start from a usable sentence, and hold no pri
     assert.ok(text.length < 3000, `${text.length} characters`);
     assert.doesNotMatch(text, /SecretGrinder|SecretNote/);
   }
+});
+
+test("The Lenth screen says when lost runs have made the estimates correlated", () => {
+  const rows = [];
+  for (let i = 0; i < 8; i += 1) {
+    const x = [i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1];
+    rows.push({ runId: `R0${i + 1}`, block: 1, status: "completed", y: 10 + 3 * x[0] + x[1] + 0.5 * x[2] + 0.1 * i * i,
+      actualLevels: { A: x[0], B: x[1], C: x[2] } });
+  }
+  const full = analyzeExperiment(rows, ["A", "B", "C"], { includeBlock: false, include3FI: true });
+  assert.equal(full.residual.df, 0);
+  assert.equal(full.lenth.orthogonal, true);
+
+  const lost = analyzeExperiment(rows.slice(0, 7), ["A", "B", "C"], { includeBlock: false, include2FI: true });
+  assert.equal(lost.residual.df, 0);
+  assert.equal(lost.lenth.orthogonal, false);
+  assert.match(assistantAnalysisResult(lost).answer, /Lenth screen is less reliable/);
+  assert.doesNotMatch(assistantAnalysisResult(full).answer, /Lenth screen/);
 });

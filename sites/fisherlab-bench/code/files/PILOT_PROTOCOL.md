@@ -4,7 +4,7 @@
 
 ## Set up once
 
-Extract the [FisherLab repro ZIP](https://fisherlab-bench.pages.dev/code/) first. The original r2771829 ZIP predates this packet; use the repackaged candidate ZIP or the files in this checkout.
+Extract the [FisherLab repro ZIP](https://fisherlab-bench.pages.dev/code/) first. Use the current ZIP or the files in this checkout; older release ZIPs predate this packet.
 
 - Hand the participant only the three files under **pilot/participant/**: Polymer planned versus reported runs, three candidate repair schedules, and one intact negative control. They contain only synthetic records. Keep **pilot/FACILITATOR_KEY.md** and **pilot/scorecard_template.csv** to yourself during both tasks.
 - Open the spreadsheet with those CSVs ready in separate tabs. Before starting the FisherLab timer, select Polymer, simulate loss of Block 2 and open the repair comparison without applying a plan. Start both conditions from already prepared records, with no coaching. Both views use the same eight planned treatments and proposed rows. In both views, "missing" means missing usable observations, including spoiled rows. All responses shown are synthetic.
