@@ -12,6 +12,94 @@ import {
 } from "./core/index.mjs";
 
 const STORAGE_KEY = "fisherlab_protocol_registry_v1";
+const PROTOCOL_ID_RE = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+/**
+ * SEC-05: Strict structural & Web Crypto SHA-256 verification for locked protocol records
+ * deserialized from browser localStorage. Rejects malformed, prototype-polluted, or tampered records.
+ */
+export async function sanitizeStoredLockedProtocol(item) {
+  if (!isPlainObject(item)) return null;
+  if (item.schemaVersion !== "fisherlab-protocol/1") return null;
+  if (typeof item.protocolId !== "string" || !PROTOCOL_ID_RE.test(item.protocolId)) return null;
+  if (typeof item.title !== "string" || item.title.length < 4 || item.title.length > 120) return null;
+  if (typeof item.domainTag !== "string" || item.domainTag.length < 1 || item.domainTag.length > 60) return null;
+  if (typeof item.designFamily !== "string" || item.designFamily.length < 2 || item.designFamily.length > 80) return null;
+  if (!Number.isInteger(item.factors) || item.factors < 2 || item.factors > 7) return null;
+  if (!Number.isInteger(item.fractionPower) || item.fractionPower < 0 || item.factors - item.fractionPower < 2) return null;
+  if (!Number.isInteger(item.replicates) || item.replicates < 1 || item.replicates > 4) return null;
+  if (!Number.isInteger(item.blocks) || item.blocks < 1 || item.blocks > 4) return null;
+  if (typeof item.seed !== "string" || item.seed.length < 1 || item.seed.length > 120) return null;
+  if (!Array.isArray(item.factorCodes) || item.factorCodes.length !== item.factors) return null;
+  if (!item.factorCodes.every((c) => typeof c === "string" && /^[A-H]$/.test(c))) return null;
+  if (new Set(item.factorCodes).size !== item.factorCodes.length) return null;
+  if (!Array.isArray(item.generators) || item.generators.length > 7) return null;
+  if (!item.generators.every((g) => typeof g === "string" && g.length >= 3 && g.length <= 32)) return null;
+  if (typeof item.definingRelation !== "string" || item.definingRelation.length < 1 || item.definingRelation.length > 240) return null;
+  if (item.resolution !== null && (!Number.isInteger(item.resolution) || item.resolution < 3 || item.resolution > 8)) return null;
+  if (typeof item.createdAt !== "string" || !ISO_DATE_RE.test(item.createdAt)) return null;
+  if (typeof item.commitmentSha256 !== "string" || !SHA256_HEX_RE.test(item.commitmentSha256)) return null;
+  if (!Array.isArray(item.plannedRuns) || item.plannedRuns.length < 4 || item.plannedRuns.length > 512) return null;
+
+  const cleanRuns = [];
+  const seenRunIds = new Set();
+  for (const r of item.plannedRuns) {
+    if (!isPlainObject(r)) return null;
+    if (typeof r.runId !== "string" || !/^R\d{2,3}$/.test(r.runId) || seenRunIds.has(r.runId)) return null;
+    if (!Number.isInteger(r.stdOrder) || r.stdOrder < 1 || r.stdOrder > 512) return null;
+    if (!Number.isInteger(r.runOrder) || r.runOrder < 1 || r.runOrder > 512) return null;
+    if (!Number.isInteger(r.plannedBlock) || r.plannedBlock < 1 || r.plannedBlock > 6) return null;
+    if (!isPlainObject(r.plannedLevels) || Object.keys(r.plannedLevels).length !== item.factorCodes.length) return null;
+    const levels = {};
+    for (const code of item.factorCodes) {
+      if (!Object.hasOwn(r.plannedLevels, code)) return null;
+      const lv = r.plannedLevels[code];
+      if (lv !== -1 && lv !== 1) return null;
+      levels[code] = lv;
+    }
+    seenRunIds.add(r.runId);
+    cleanRuns.push({
+      runId: r.runId,
+      stdOrder: r.stdOrder,
+      runOrder: r.runOrder,
+      plannedBlock: r.plannedBlock,
+      plannedLevels: levels,
+    });
+  }
+
+  const cleanEnvelope = {
+    schemaVersion: "fisherlab-protocol/1",
+    protocolId: item.protocolId,
+    title: item.title,
+    domainTag: item.domainTag,
+    designFamily: item.designFamily,
+    factors: item.factors,
+    fractionPower: item.fractionPower,
+    factorCodes: [...item.factorCodes],
+    replicates: item.replicates,
+    blocks: item.blocks,
+    seed: item.seed,
+    generators: [...item.generators],
+    definingRelation: item.definingRelation,
+    resolution: item.resolution,
+    plannedRuns: cleanRuns,
+    createdAt: item.createdAt,
+    commitmentSha256: item.commitmentSha256,
+  };
+
+  try {
+    const check = await verifyProtocolIntegrity(cleanEnvelope);
+    return check.ok && check.valid ? cleanEnvelope : null;
+  } catch {
+    return null;
+  }
+}
 
 const SEED_SPECS = [
   {
@@ -90,7 +178,8 @@ const SEED_SPECS = [
 
 export class RegistryStore {
   constructor(options = {}) {
-    this.useStorage = options.useStorage ?? (typeof globalThis.localStorage !== "undefined");
+    this.storage = options.storage ?? (typeof globalThis.localStorage !== "undefined" ? globalThis.localStorage : null);
+    this.useStorage = options.useStorage ?? Boolean(this.storage);
     this.version = 1;
     this.readyPromise = null;
     this.protocols = new Map();
@@ -131,19 +220,20 @@ export class RegistryStore {
       this.baselineEffects.set(spec.protocolId, spec.baselineEffects);
     }
 
-    if (this.useStorage) {
+    if (this.useStorage && this.storage) {
       try {
-        const raw = globalThis.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
+        const raw = this.storage.getItem(STORAGE_KEY);
+        if (raw && raw.length <= 2 * 1024 * 1024) {
           const saved = JSON.parse(raw);
-          if (Array.isArray(saved.locked)) {
-            for (const item of saved.locked) {
-              if (item && item.protocolId && !this.protocols.has(item.protocolId)) {
-                this.protocols.set(item.protocolId, { ...item, source: "locked" });
+          if (isPlainObject(saved) && Array.isArray(saved.locked)) {
+            for (const item of saved.locked.slice(0, 64)) {
+              const verified = await sanitizeStoredLockedProtocol(item);
+              if (verified && !this.protocols.has(verified.protocolId)) {
+                this.protocols.set(verified.protocolId, { ...verified, source: "locked" });
               }
             }
           }
-          if (Number.isInteger(saved.version) && saved.version > this.version) {
+          if (isPlainObject(saved) && Number.isInteger(saved.version) && saved.version > this.version && saved.version <= 100000) {
             this.version = saved.version;
           }
         }
@@ -154,10 +244,10 @@ export class RegistryStore {
   }
 
   _persist() {
-    if (!this.useStorage) return;
+    if (!this.useStorage || !this.storage) return;
     try {
       const locked = Array.from(this.protocols.values()).filter((p) => p.source === "locked");
-      globalThis.localStorage.setItem(
+      this.storage.setItem(
         STORAGE_KEY,
         JSON.stringify({ version: this.version, locked }),
       );

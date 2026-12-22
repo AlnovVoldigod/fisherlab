@@ -586,3 +586,55 @@ test("BenchStore builds custom fractional designs and computes cross-lab replica
   assert.equal(badRep.comparison.verdict, "PARTIAL_DISAGREEMENT");
   assert.equal(badRep.comparison.signReversals, 1);
 });
+
+test("SEC-08: checkSealPreregistration blocks 2-4 char private factor codes and privateHypothesis tokens without false positives on presets", () => {
+  // All 5 built-in presets must seal cleanly with their default anonymous plan titles
+  for (const presetId of ["coffee_blocked", "screening_73", "llm_prompt_eval", "glitch_outlier", "polymer_res4"]) {
+    const presetStore = new BenchStore();
+    assert.equal(presetStore.loadPreset(presetId).ok, true);
+    const okCheck = presetStore.checkSealPreregistration({
+      protocolId: `FL-OK-${presetId.slice(0, 6).toUpperCase()}`,
+      expectedVersion: presetStore.benchVersion,
+    });
+    assert.equal(okCheck.ok, true, `Expected preset ${presetId} default title to pass checkSealPreregistration: ${okCheck.reason}`);
+  }
+
+  const store = new BenchStore();
+  store.updatePrivateFactor("A", "THF", "Check Palladium catalyst yield in Lot14");
+  store.updatePrivateFactor("B", "Solvent (DMF)");
+
+  // Short 3-char private factor code ("THF") matched on word boundary must be blocked
+  const leakShort = store.checkSealPreregistration({
+    protocolId: "FL-SEC08-A",
+    publicTitle: "2^3 Blocked Trial with THF Level Shift",
+    expectedVersion: store.benchVersion,
+  });
+  assert.equal(leakShort.ok, false);
+  assert.equal(leakShort.field, "publicTitle");
+
+  // Short code inside multi-word factor label ("DMF") must be blocked
+  const leakEmbedded = store.checkSealPreregistration({
+    protocolId: "FL-SEC08-B",
+    publicTitle: "Anonymous 2^3 Study (DMF Variant)",
+    expectedVersion: store.benchVersion,
+  });
+  assert.equal(leakEmbedded.ok, false);
+
+  // Confidential tokens from privateHypothesis ("Palladium", "Lot14") must be blocked
+  for (const token of ["Palladium", "Lot14"]) {
+    const leakNote = store.checkSealPreregistration({
+      protocolId: "FL-SEC08-C",
+      publicTitle: `2^3 Factorial Run Plan (${token})`,
+      expectedVersion: store.benchVersion,
+    });
+    assert.equal(leakNote.ok, false, `Expected hypothesis token ${token} to be blocked`);
+  }
+
+  // Substring inside unrelated English word ("faithful" does not match word-bounded "THF") and stopwords pass
+  const cleanTitle = store.checkSealPreregistration({
+    protocolId: "FL-SEC08-OK",
+    publicTitle: "2^3 Blocked Plan for Low and High Run Checks",
+    expectedVersion: store.benchVersion,
+  });
+  assert.equal(cleanTitle.ok, true, cleanTitle.reason);
+});

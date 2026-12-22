@@ -1,6 +1,6 @@
 # Playbook rilis FisherLab (Cloudflare Pages)
 
-1. Dari checkout Windows, atur NODE_OPTIONS=--dns-result-order=ipv4first untuk Node/Wrangler. Untuk curl gunakan curl.exe -4 --ssl-no-revoke. Jangan mengubah sites/*/runtime/.
+1. Dari checkout Windows, atur NODE_OPTIONS=--dns-result-order=ipv4first untuk Node/Wrangler. Untuk curl gunakan curl.exe -4 --ssl-no-revoke. Jangan mengubah sites/*/runtime/; jalankan `node scripts/verify_runtime_integrity.mjs` sebelum rilis dan selalu pin versi Wrangler (`npx --yes wrangler@4.176.2 ...`, konfigurasi Worker di `worker/wrangler.jsonc`).
 2. Setelah perubahan core, jalankan node scripts/sync_core.mjs lalu node scripts/package_repro.mjs. Jalankan unit test dan benchmark terpisah seperti di EVALUATION.md. Cek paket pilot dan aplikasi di browser.
 3. Sebelum menyentuh produksi, cocokkan akun dan proyek: fisherlab-registry dan fisherlab-bench, branch main. Simpan ID deployment produksi masing-masing dan buktikan URL immutable serta konten live sesuai. Jangan deploy bila target atau rollback belum terverifikasi.
 4. Deploy sites/protocol-registry ke fisherlab-registry terlebih dulu. Verifikasi produksi dan URL immutable memakai aset yang cocok dengan commit sebelum mulai Bench. Setelah itu deploy sites/fisherlab-bench ke fisherlab-bench dan verifikasi dengan cara yang sama. Jalankan berurutan, bukan paralel.

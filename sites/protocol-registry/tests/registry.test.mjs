@@ -174,3 +174,54 @@ test("Registry simulator discards late visual results from a different protocol"
   await first;
   assert.deepEqual(output, ["FL-POLYMER-2026"]);
 });
+
+test("SEC-05: RegistryStore verifies schema and SHA-256 of localStorage locked protocols and recovers cleanly from tampered or malformed entries", async () => {
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+
+  // Lock one genuine protocol first so we have a valid SHA-256 record in storage
+  const writer = new RegistryStore({ storage: mockStorage, useStorage: true });
+  await writer.ensureReady();
+  const locked = await writer.lockProtocol({
+    proposalSlug: "FL-VALID-LOCK",
+    title: "Anonymous 2^3 Valid Locked Protocol",
+    factors: 3,
+    fractionPower: 0,
+    blocks: 2,
+    seed: "sec05-seed",
+    expectedVersion: 1,
+  });
+  assert.equal(locked.ok, true);
+
+  const persisted = JSON.parse(mockStorage.getItem("fisherlab_protocol_registry_v1"));
+  assert.equal(persisted.locked.length, 1);
+  const validEntry = persisted.locked[0];
+
+  // Inject malformed, tampered, and extra-property records alongside the valid entry
+  const missingPlannedRuns = { protocolId: "FL-CRASH-DOS", title: "Malformed DoS Entry" };
+  const tamperedTitle = { ...structuredClone(validEntry), protocolId: "FL-TAMPER-TITLE", title: "Tampered Title!" };
+  const tamperedRunLevel = structuredClone(validEntry);
+  tamperedRunLevel.protocolId = "FL-TAMPER-RUN";
+  tamperedRunLevel.plannedRuns[0].plannedLevels.A *= -1;
+  const badHexHash = { ...structuredClone(validEntry), protocolId: "FL-BAD-HASH", commitmentSha256: "z".repeat(64) };
+
+  mockStorage.setItem("fisherlab_protocol_registry_v1", JSON.stringify({
+    version: 9,
+    locked: [missingPlannedRuns, tamperedTitle, tamperedRunLevel, badHexHash, { ...validEntry, injectedExtra: "dropped" }],
+  }));
+
+  const reader = new RegistryStore({ storage: mockStorage, useStorage: true });
+  await reader.ensureReady();
+  const listed = reader.listProtocols();
+  assert.equal(listed.ok, true);
+  const ids = listed.protocols.map((p) => p.protocolId);
+  assert.ok(ids.includes("FL-VALID-LOCK"), "Valid SHA-256 verified protocol must be preserved");
+  assert.ok(!ids.includes("FL-CRASH-DOS"));
+  assert.ok(!ids.includes("FL-TAMPER-TITLE"));
+  assert.ok(!ids.includes("FL-TAMPER-RUN"));
+  assert.ok(!ids.includes("FL-BAD-HASH"));
+  assert.equal(Object.hasOwn(reader.getProtocol("FL-VALID-LOCK").protocol, "injectedExtra"), false);
+});

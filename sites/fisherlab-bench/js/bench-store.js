@@ -22,6 +22,34 @@ function parseMeasurement(value) {
   return Number.isFinite(parsed) ? parsed : NaN;
 }
 
+const SHORT_LABEL_STOPWORDS = new Set([
+  "an", "as", "at", "by", "do", "go", "if", "in", "is", "it", "no", "of", "on", "or", "so", "to", "up", "vs",
+  "the", "and", "for", "are", "but", "not", "you", "all", "any", "can", "had", "her", "was", "one", "our", "out",
+  "day", "get", "has", "him", "his", "how", "man", "new", "now", "old", "see", "two", "way", "who", "use", "via",
+  "low", "high", "run", "runs", "blk", "res", "rep", "doe", "llm", "fit", "row", "set", "lab", "try", "raw",
+  "test", "plan", "eval", "seed", "step", "mode", "data", "rate", "time", "temp", "heat", "size", "load", "part", "line",
+]);
+
+const HYPOTHESIS_GENERIC_WORDS = new Set([
+  ...SHORT_LABEL_STOPWORDS,
+  "local", "browser", "only", "hypothesis", "never", "transmitted", "protocol", "factorial", "fractional",
+  "blocked", "block", "blocks", "benchmark", "screening", "resolution", "experiment", "experimental", "anonymous",
+  "factor", "factors", "replicated", "replicate", "measurement", "process", "pilot", "scenario", "whether",
+  "without", "target", "exact", "query", "defining", "relation", "dataset", "study", "trial", "design",
+  "structured", "schema", "temperature", "prompt", "format", "model", "reliability", "yield", "strength",
+  "check", "checks", "using", "across", "level", "levels", "effect", "effects", "response", "outcomes",
+]);
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasWordBoundaryMatch(haystack, needle) {
+  if (!needle) return false;
+  const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegExp(needle)}(?:[^a-z0-9]|$)`, "i");
+  return re.test(haystack);
+}
+
 export class BenchStore {
   constructor() {
     this.benchVersion = 1;
@@ -631,24 +659,79 @@ export class BenchStore {
         reason: "publicTitle must be between 4 and 120 characters.",
       };
     }
-    // Guard against leaking private factor names or hypothesis into publicTitle
+    // SEC-08: Guard against leaking private factor names (including 2-4 char codes via word boundaries)
+    // or distinctive tokens from privateHypothesis into publicTitle.
+    const lowerTitle = publicTitle.toLowerCase();
+    const baselineTitleLower = String(this.plan?.title ?? "").toLowerCase();
+    const baselinePublicWords = new Set([
+      ...(baselineTitleLower.match(/[a-z0-9]+/g) || []),
+      ...(baselineTitleLower.match(/[a-z][a-z0-9_-]{1,}/g) || []),
+    ]);
     for (const info of Object.values(this.privateFactorMap)) {
-      const secret = info.name.toLowerCase();
-      if (secret.length >= 5 && publicTitle.toLowerCase().includes(secret)) {
-        return {
-          ok: false,
-          field: "publicTitle",
-          reason: "Privacy guard blocked sealing: the public title includes a private factor label. Use anonymous factor codes instead.",
-        };
+      const secret = String(info?.name ?? "").trim().toLowerCase();
+      if (!secret || /^[a-h]$/.test(secret) || /^local factor [a-h]$/.test(secret)) continue;
+      if (secret.length >= 5) {
+        if (lowerTitle.includes(secret)) {
+          return {
+            ok: false,
+            field: "publicTitle",
+            reason: "Privacy guard blocked sealing: the public title includes a private factor label. Use anonymous factor codes instead.",
+          };
+        }
+        // Also check distinctive >=2-char non-stopword chemical/code tokens inside a multi-word factor label
+        const labelTokens = secret.match(/[a-z0-9#_-]{2,}/g) || [];
+        for (const tok of labelTokens) {
+          if (/^\d+$/.test(tok) || /^[a-h]$/.test(tok) || SHORT_LABEL_STOPWORDS.has(tok) || HYPOTHESIS_GENERIC_WORDS.has(tok)) continue;
+          if (tok.length <= 4) {
+            if (hasWordBoundaryMatch(publicTitle, tok)) {
+              return {
+                ok: false,
+                field: "publicTitle",
+                reason: "Privacy guard blocked sealing: the public title includes a private factor code. Use anonymous factor codes instead.",
+              };
+            }
+          } else if (!baselinePublicWords.has(tok) && hasWordBoundaryMatch(publicTitle, tok)) {
+            // SEC-08: distinctive 5+ char word inside a multi-word private label (e.g. "Palladium" in "Palladium loading").
+            return {
+              ok: false,
+              field: "publicTitle",
+              reason: "Privacy guard blocked sealing: the public title includes a distinctive word from a private factor label. Use anonymous factor codes instead.",
+            };
+          }
+        }
+      } else if (secret.length >= 2 && !/^\d+$/.test(secret) && !SHORT_LABEL_STOPWORDS.has(secret)) {
+        if (hasWordBoundaryMatch(publicTitle, secret)) {
+          return {
+            ok: false,
+            field: "publicTitle",
+            reason: "Privacy guard blocked sealing: the public title includes a short private factor label. Use anonymous factor codes instead.",
+          };
+        }
       }
     }
     const privateNote = this.privateHypothesis.trim().toLowerCase();
-    if (privateNote.length >= 6 && publicTitle.toLowerCase().includes(privateNote)) {
-      return {
-        ok: false,
-        field: "publicTitle",
-        reason: "Privacy guard blocked sealing: the public title includes the private note. Choose an anonymous title.",
-      };
+    const isDefaultNote = privateNote === "local browser-only hypothesis (never transmitted).";
+    if (!isDefaultNote) {
+      if (privateNote.length >= 6 && lowerTitle.includes(privateNote)) {
+        return {
+          ok: false,
+          field: "publicTitle",
+          reason: "Privacy guard blocked sealing: the public title includes the private note. Choose an anonymous title.",
+        };
+      }
+      const noteTokens = privateNote.match(/[a-z][a-z0-9_-]{1,}/g) || [];
+      for (const tok of noteTokens) {
+        if (baselinePublicWords.has(tok) || HYPOTHESIS_GENERIC_WORDS.has(tok)) continue;
+        const isShortCode = tok.length >= 3 && tok.length <= 4 && (/\d/.test(tok) || !SHORT_LABEL_STOPWORDS.has(tok));
+        const isLongSecretWord = tok.length >= 5;
+        if ((isShortCode || isLongSecretWord) && hasWordBoundaryMatch(publicTitle, tok)) {
+          return {
+            ok: false,
+            field: "publicTitle",
+            reason: "Privacy guard blocked sealing: the public title includes a confidential term from the private hypothesis note. Choose an anonymous title.",
+          };
+        }
+      }
     }
 
     return {
