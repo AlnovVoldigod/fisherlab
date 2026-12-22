@@ -12,11 +12,18 @@ import { execFileSync } from "node:child_process";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const defaultOutZip = resolve(root, "sites/fisherlab-bench/code/files/fisherlab-repro-kit.zip");
 
+// Entries are added one by one: Windows PowerShell's CreateFromDirectory stores "\" in entry names,
+// which unzips into flat, broken file names on macOS and Linux.
 const PS_COMPRESS_CMD = [
   "$ErrorActionPreference = 'Stop'",
+  "Add-Type -AssemblyName System.IO.Compression",
   "Add-Type -AssemblyName System.IO.Compression.FileSystem",
   "if (Test-Path -LiteralPath $env:FISHERLAB_OUT_ZIP) { Remove-Item -LiteralPath $env:FISHERLAB_OUT_ZIP -Force }",
-  "[System.IO.Compression.ZipFile]::CreateFromDirectory($env:FISHERLAB_STAGE, $env:FISHERLAB_OUT_ZIP)",
+  "$stage = [System.IO.Path]::GetFullPath($env:FISHERLAB_STAGE).TrimEnd('\\')",
+  "[string[]]$files = [System.IO.Directory]::GetFiles($stage, '*', [System.IO.SearchOption]::AllDirectories)",
+  "[Array]::Sort($files, [StringComparer]::Ordinal)",
+  "$zip = [System.IO.Compression.ZipFile]::Open($env:FISHERLAB_OUT_ZIP, [System.IO.Compression.ZipArchiveMode]::Create)",
+  "try { foreach ($file in $files) { $name = $file.Substring($stage.Length + 1).Replace('\\', '/'); [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, $name) } } finally { $zip.Dispose() }",
 ].join("; ");
 
 const PS_EXPAND_CMD = [

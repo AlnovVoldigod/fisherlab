@@ -52,41 +52,10 @@ FisherLab does **not** claim D-optimal optimization always beats naive re-runs. 
 
 ## 4. Version-scoped Stage 1 evidence
 
-**Observed public release 4d6af64, 22 December 2026 WIB:** [Bench (db945c93)](https://db945c93.fisherlab-bench.pages.dev/) and [Registry (db5a6c88)](https://db5a6c88.fisherlab-registry.pages.dev/) both returned **P1-P6 PASS, exit 0** on the official checker in WSL2 Chrome (publisher P2 HTTP 200; Otari BYOK not exercised). The [evidence summary](CHECKER_EVIDENCE.md) labels each tested revision. This does not certify any later release.
+[CHECKER_EVIDENCE.md](CHECKER_EVIDENCE.md) records the official checker results release by release, including an older release that failed at P1 from the author's network. A record never covers a later build.
 
-**Observed public release 2771829 — 22 December 2026 WIB:** [Origin A (958c33a6)](https://958c33a6.fisherlab-bench.pages.dev/) and [Origin B (56f70559)](https://56f70559.fisherlab-registry.pages.dev/) both returned **PASS (exit 0, P1–P6)** under the [official checker 59efd7299d35](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md) from Ubuntu WSL2. P2 used the published keyless publisher router and returned HTTP 200; Otari BYOK was not tested. P3–P6 used the checker's scripted visits. No human pilot was evaluated. A later candidate still needs a live checker rerun.
+**Latest recorded release `0903a30`, 22 December 2026 14:43 UTC:** [Bench (bf73fcb8)](https://bf73fcb8.fisherlab-bench.pages.dev/) and [Registry (ff849602)](https://ff849602.fisherlab-registry.pages.dev/) both returned **P1-P6 PASS, exit 0** on the unmodified official checker `59efd7299d35` in Ubuntu WSL2.
 
-### Historical checker archive: 44a8da5 (PASS / WARN / SKIPPED separated)
-
-Verified on **2026-12-21 UTC** at commit **`44a8da5`** (`fisherlab-bench.pages.dev`, `fisherlab-registry.pages.dev`, `fisherlab-router.fisherlab-alnov.workers.dev`). See the [version-scoped evidence summary](CHECKER_EVIDENCE.md). The verbatim archive stays outside the public package:
-
-**Recorded verdicts, not a new checker run:** On commit `44a8da5`, the two full live HTTPS checker runs **both returned FAIL (exit 1 at P1; P2-P6 not checked)**. The two separate `--local-site` runs against the live router returned **PASS (exit 0, S2 WARN)**. The Otari BYOK path was not exercised. Neither the file checks nor the local-site passes override the live FAIL results; the raw log is unchanged.
-
-### A. Official Stage 1 Conformance (`conformance/check_site.mjs`) & Partner Check (`check_partner.mjs`)
-| Target | PASS | WARN / Environmental Note | SKIPPED |
-|---|---|---|---|
-| **1A/1B. Live HTTPS Published Files (`fisherlab-bench.pages.dev` & `fisherlab-registry.pages.dev`)** | All listed published-file HTTPS checks on BOTH origins: `S1`, `S2 (HTTPS)`, `M1`, `M2 (CORS *)`, `M3`, `M4 (publisher_funded)`, `M5`, `L1`, `N1`–`N12`, `F1`, `R1` | Live HTTPS Chrome page check from this Indonesian residential ISP hit IPv6 `net::ERR_CONNECTION_CLOSED` inside `guard_proxy.mjs` (`verbatim: true` DNS lookup) during `fetchManifest` / page load; judges running `check_site.mjs` from standard dual-stack/IPv4 runners can verify live HTTPS directly | `CONFORMANCE_OTARI_API_KEY` not set (Otari BYOK path skipped in automated CLI; `byok_router: https://api.otari.ai/api/v1` verified via `M4`) |
-| **2A. Origin A Exact Bundle (`--local-site` + Live Workers AI Router)** | **Overall `Result: PASS` (`exit 0`):** `S1`, `M1`–`M5`, `L1`, `N1`–`N12`, `F1`, `R1`, `P1 page.runs` (10 requests), **`P2 page.model` (200 OK from live `fisherlab-router.fisherlab-alnov.workers.dev` / `@cf/meta/llama-3.3-70b-instruct-fp8-fast`)**, `P3 page.grounded`, `P4 page.asks` (DOM dialog declined), `P5 page.partner` (Consent Card declined), `P6 page.key` | `S2 WARN` (expected under `--local-site` HTTP loopback; live HTTPS `S2 PASS` verified in 1A above) | Same `CONFORMANCE_OTARI_API_KEY` note above |
-| **2B. Origin B Exact Bundle (`--local-site` + Live Workers AI Router)** | **Overall `Result: PASS` (`exit 0`):** `S1`, `M1`–`M5`, `L1`, `N1`–`N12`, `F1`, `R1`, `P1 page.runs` (10 requests), **`P2 page.model` (200 OK from live `fisherlab-router.fisherlab-alnov.workers.dev` / `@cf/meta/llama-3.3-70b-instruct-fp8-fast`)**, `P3 page.grounded`, `P4 page.asks` (DOM dialog declined), `P5 page.partner`, `P6 page.key` | `S2 WARN` (expected under `--local-site` HTTP loopback; live HTTPS `S2 PASS` verified in 1B above) | Same `CONFORMANCE_OTARI_API_KEY` note above |
-| **3A/3B. Live HTTPS `check_partner.mjs` (both directions)** | `https://fisherlab-registry.pages.dev/protocol_registry` callable from `https://fisherlab-bench.pages.dev` (**`OK`**, `exit 0`) and vice versa (**`OK`**, `exit 0`) | Pages clean-URL redirect `/bridge/action-bridge.html -> /bridge/action-bridge` (followed cleanly by runtime) | None |
-
-### B. Live HTTPS Regression & Real End-to-End Neuro-SAN Agent Flow (0 Console Errors)
-1. **Undo / VIF Synchronization (`https://fisherlab-bench.pages.dev/`):**
-   - Baseline Espresso: `100%` D-eff, `VIF 1`, `INTACT`.
-   - Crisis (`Spoil R03 + Shift R07`): `92.31% (-7.69%)`, `|r| 0.4286 · VIF 1.247`, `CONFOUNDED`.
-   - Apply `+1 Planned Rescue Run` (`R09-FIX`, badge `planned (unmeasured)`): `94.41% proj. (-5.59%)`, `|r| 0.25 · VIF 1.25`, measured-only D-eff still shown as `92.31%`.
-   - **Undo #1:** `#kpi-corr` (`VIF 1.247`), `#damage-banner` (`Max VIF: 1.247`), and `#repair-compare-grid` (`1.247`) all matched verbatim (zero stale post-repair VIF).
-   - **Undo #2:** Restored `100%`, `VIF 1`, `INTACT`, banner hidden.
-2. **Earlier release: `UNREGISTERED` Custom Design (`https://fisherlab-bench.pages.dev/`):**
-   - Generated custom `2^(4-1)` run-sheet (`Registry ID: UNREGISTERED (custom/unsealed)`).
-   - Clicking `Verify Live on Protocol Registry (Origin B, Zero-Key)` kept `#bridge-consent-card` hidden and displayed `Audit refused (fail-closed): Protocol not registered yet (UNREGISTERED)` (never substituted `FL-COFFEE-2026`).
-3. **Non-Espresso Preset (`Polymer 3D-Print 2^(4-1) Res IV`, `FL-POLYMER-2026`, Orthogonal `Block = AB`):**
-   - Intact baseline agrees 100% across Bench and Registry (`6 / 6 (Full)`, `100%` D-eff, `VIF 1`).
-   - Losing entire Block 2 (`R05–R08`) drops locked rank to `3 / 6 (LOST)` (`D-eff N/A`, `VIF ∞`), where `Composite-Score Rescue (+3)` restores full `6/6` rank at `90.71%` (`VIF 1.286`), `Exact Re-run (+4)` reaches `100%` (`VIF 1`), and `Targeted Foldover` is honestly disabled because it cannot restore full rank.
-4. **Live End-to-End Neuro-SAN Cross-Origin Agent Flow (Keyless Publisher-Funded Workers AI):**
-   - **Prompt:** `"Ask Protocol Registry to audit FL-COFFEE-2026 if run R03 was dropped and run R07 shifted to block 1."`
-   - **Consent Card:** `Contact FisherLab Protocol Registry on your behalf? fisherlab-registry.pages.dev · est. ~186 tokens "audit FL-COFFEE-2026 with run R03 dropped and run R07 shifted to block 1"` → clicked **Allow**.
-   - **Origin B Execution:** `AGENT registry_clerk @ fisherlab-registry.pages.dev` executed `website_audit_execution` (`472ms`, `status: "succeeded"`).
-   - **Final Grounded Reply (`32.1s`, 0 console errors):**
-     > `The audit of protocol FL-COFFEE-2026 detected MISSING_RUNS_DETECTED with one run (R03) missing and one run (R07) shifted to block 1. The protocol integrity is valid with a matching SHA-256 hash (ef55210889fb9edb6ab42ae5fae52e61e49d867ca5d407fa01d2ff6adcbb890e). The D-efficiency dropped by 7.69 due to the changes.`
-
+- P2 passed on the router's quota message, not on a model answer. Assistant replies from a real model have not been checked on this release.
+- Otari BYOK was not tested.
+- P3-P6 are scripted checker visits, not a human pilot. No human pilot has been run.

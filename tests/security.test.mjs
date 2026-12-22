@@ -403,6 +403,10 @@ test("SEC-03: package_repro archive helpers handle apostrophes and PowerShell br
     assert.equal(existsSync(cwdSentinel), false, "Injected PowerShell payload in path must NEVER execute");
     assert.equal(existsSync(tmpSentinel), false, "Injected PowerShell payload in path must NEVER execute");
     assert.equal(existsSync(trickyZip), true);
+    // ZIP entry names must use "/" so the archive extracts into folders on macOS and Linux too.
+    const rawZip = readFileSync(trickyZip).toString("latin1");
+    assert.ok(rawZip.includes("sub/nested.json"), "Nested entry must be stored with a forward slash");
+    assert.ok(!rawZip.includes("sub\\nested.json"), "No entry may be stored with a backslash");
 
     mkdirSync(trickyDest, { recursive: true });
     expandZipToDirectory(trickyZip, trickyDest, { stdio: "pipe" });
