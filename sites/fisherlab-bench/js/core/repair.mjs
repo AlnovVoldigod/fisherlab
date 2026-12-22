@@ -1,7 +1,7 @@
 // Mid-experiment failure diagnosis and bounded partial run repair.
 // Compare what remains estimable and which tested treatments and blocks can restore rank.
 
-import { computeDesignQuality, roundNum } from "./linalg.mjs";
+import { computeDesignQuality, roundNum, toNumber } from "./linalg.mjs";
 import { buildModelMatrix, treatmentKey } from "./design.mjs";
 import { computeAliasMatrix } from "./analysis.mjs";
 
@@ -10,12 +10,13 @@ function isActiveRun(run) {
 }
 
 function isCompletedMeasuredRun(run) {
-  return run.status === "completed" && run.y !== null && run.y !== undefined && Number.isFinite(Number(run.y));
+  return run.status === "completed" && Number.isFinite(toNumber(run.y));
 }
 
 function isOffTarget(run, factorCodes) {
   if (!run.actualLevels || !run.plannedLevels) return false;
-  return factorCodes.some((c) => Math.abs(Number(run.actualLevels[c]) - Number(run.plannedLevels[c])) > 1e-6);
+  // Negated so a missing or non-numeric level (NaN) counts as off-target.
+  return factorCodes.some((c) => !(Math.abs(toNumber(run.actualLevels[c]) - Number(run.plannedLevels[c])) <= 1e-6));
 }
 
 /**

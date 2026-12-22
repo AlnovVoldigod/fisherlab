@@ -1,7 +1,7 @@
 // Exact 2^k and 2^(k-p) factorial design generator, GF(2) defining relation solver,
 // deterministic seeded randomization, and design matrix builder.
 
-import { columnPivotRank } from "./linalg.mjs";
+import { columnPivotRank, toNumber } from "./linalg.mjs";
 
 export const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
@@ -270,6 +270,16 @@ export function generateFactorialPlan(config = {}) {
     throw new Error("Generator targets must be distinct factor letters.");
   }
 
+  // Evaluate each generator only after the generated factors it refers to (e.g. "E=AD" after "D=ABC").
+  const orderedGens = [];
+  let resolvedMask = baseIndices.reduce((mask, i) => mask | (1 << i), 0);
+  while (orderedGens.length < parsedGens.length) {
+    const next = parsedGens.find((g) => !orderedGens.includes(g) && (g.exprMask & ~resolvedMask) === 0);
+    if (!next) throw new Error(`Circular generators [${generatorStrings.join(", ")}]: define each factor from base factors.`);
+    orderedGens.push(next);
+    resolvedMask |= 1 << next.targetIdx;
+  }
+
   const defining = computeDefiningRelation(factorCodes, generatorStrings);
   const baseRunCount = 1 << baseCount;
   const totalRunCount = baseRunCount * replicates;
@@ -290,7 +300,7 @@ export function generateFactorialPlan(config = {}) {
       const bitVal = (row >> b) & 1 ? 1 : -1;
       levels[factorCodes[baseIndices[b]]] = bitVal;
     }
-    for (const gen of parsedGens) {
+    for (const gen of orderedGens) {
       let prod = gen.sign;
       for (let i = 0; i < k; i += 1) {
         if (gen.exprMask & (1 << i)) {
@@ -634,7 +644,7 @@ export function buildModelMatrix(runs, factorCodes, options = {}) {
       if (term.kind === "block_indicator") return blk === term.blockValue ? 1 : 0;
       let prod = 1;
       for (const f of term.factors) {
-        prod *= Number(lv[f]);
+        prod *= toNumber(lv[f]);
       }
       return prod;
     });

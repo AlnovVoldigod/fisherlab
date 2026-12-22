@@ -1,20 +1,24 @@
 // Isomorphic SHA-256 preregistered protocol commitment, privacy-stripping envelope,
 // missing-run / block-drift auditor, and cross-lab replication comparator.
 
-import { roundNum } from "./linalg.mjs";
+import { roundNum, toNumber } from "./linalg.mjs";
 import { treatmentKey } from "./design.mjs";
 import { computeAliasMatrix } from "./analysis.mjs";
 
 export function canonicalJson(value) {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    // JSON.stringify would write null, so NaN and null would share one commitment.
+    throw new TypeError(`Cannot commit to a non-finite number (${value}).`);
+  }
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+    return `[${value.map((item) => canonicalJson(item) ?? "null").join(",")}]`;
   }
   const keys = Object.keys(value).sort();
   const pairs = keys
-    .filter((k) => value[k] !== undefined)
+    .filter((k) => !["undefined", "function", "symbol"].includes(typeof value[k]))
     .map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`);
   return `{${pairs.join(",")}}`;
 }
@@ -77,7 +81,19 @@ export async function verifyProtocolIntegrity(envelope) {
     return { ok: false, valid: false, reason: "Missing protocol envelope or commitmentSha256." };
   }
   const { commitmentSha256, ...payload } = envelope;
-  const recomputed = await sha256Hex(canonicalJson(payload));
+  let canonical;
+  try {
+    canonical = canonicalJson(payload);
+  } catch (err) {
+    return {
+      ok: true,
+      valid: false,
+      expectedSha256: commitmentSha256,
+      recomputedSha256: null,
+      reason: `TAMPER DETECTED: Protocol content cannot be canonicalized. ${err.message}`,
+    };
+  }
+  const recomputed = await sha256Hex(canonical);
   const valid = recomputed === commitmentSha256;
   return {
     ok: true,
@@ -89,6 +105,9 @@ export async function verifyProtocolIntegrity(envelope) {
       : "TAMPER DETECTED: Protocol content no longer matches its locked SHA-256 commitment.",
   };
 }
+
+// Rows that carry no execution evidence. A missing status is accepted: reporters may omit it.
+const UNEXECUTED_STATUSES = new Set(["planned", "dropped", "spoiled"]);
 
 /**
  * Deterministic cross-site auditor: detects missing/dropped runs, silent block drift,
@@ -130,12 +149,14 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
   const missingRuns = [];
   const blockDrifts = [];
   const offTargetRuns = [];
-  const repairRunsIncluded = reportedRuns.filter((r) => r.origin === "repair");
+  // A planned run relabelled as "repair" is already matched above; do not count its row twice.
+  const matchedRows = new Set(reportedById.values());
+  const repairRunsIncluded = reportedRuns.filter((r) => r.origin === "repair" && !matchedRows.has(r));
   const usableReported = [];
 
   for (const planned of envelope.plannedRuns) {
     const rep = reportedById.get(planned.runId);
-    if (!rep || rep.status === "dropped" || rep.status === "spoiled") {
+    if (!rep || UNEXECUTED_STATUSES.has(rep.status)) {
       missingRuns.push({
         runId: planned.runId,
         plannedBlock: planned.plannedBlock,
@@ -161,8 +182,9 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     const deviations = [];
     for (const c of factorCodes) {
       const expected = Number(planned.plannedLevels[c]);
-      const actual = Number(actualLevels[c]);
-      if (Math.abs(actual - expected) > 1e-6) {
+      const actual = toNumber(actualLevels[c]);
+      // Negated so a missing or non-numeric level (NaN) is a deviation, not a silent match.
+      if (!(Math.abs(actual - expected) <= 1e-6)) {
         deviations.push({ factor: c, planned: expected, actual });
       }
     }
@@ -180,8 +202,9 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     });
   }
 
+  const matchedCompletedCount = usableReported.length;
   for (const rr of repairRunsIncluded) {
-    if (rr.status !== "spoiled" && rr.status !== "dropped") {
+    if (!UNEXECUTED_STATUSES.has(rr.status)) {
       usableReported.push({
         runId: rr.runId,
         plannedBlock: Number(rr.block ?? 1),
@@ -261,7 +284,6 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     findings.push(`${repairRunsIncluded.length} disclosed repair run(s) appended; post-repair D-efficiency is ${reportedAlias.fullRank ? `${reportedAlias.dEfficiency}%` : "N/A (rank lost)"}.`);
   }
 
-  const matchedCompletedCount = usableReported.length - repairRunsIncluded.length;
   const runComplianceStatus = verdict === "VERIFIED_COMPLETE"
     ? `${matchedCompletedCount}/${envelope.plannedRuns.length} runs match protocol`
     : `${matchedCompletedCount}/${envelope.plannedRuns.length} planned runs matched (${missingRuns.length} missing, ${blockDrifts.length} shifted)`;

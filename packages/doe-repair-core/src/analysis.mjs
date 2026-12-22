@@ -10,6 +10,7 @@ import {
   invertMatrix,
   matMul,
   roundNum,
+  toNumber,
   tTestTwoSidedPValue,
   transpose,
 } from "./linalg.mjs";
@@ -63,7 +64,7 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
   }
   const X2 = usedRuns.map((run) => {
     const lv = options.usePlannedLevels ? run.plannedLevels : (run.actualLevels ?? run.plannedLevels);
-    return secondaryTerms.map((t) => Number(lv[t.factors[0]]) * Number(lv[t.factors[1]]));
+    return secondaryTerms.map((t) => toNumber(lv[t.factors[0]]) * toNumber(lv[t.factors[1]]));
   });
 
   let matrix = null;
@@ -186,9 +187,7 @@ export function computeLenthPSE(effects) {
  * Runs complete factorial effect estimation, exact Type-III Blocked ANOVA, and outlier forensics.
  */
 export function analyzeExperiment(runs, factorCodes, options = {}) {
-  const completed = runs.filter(
-    (r) => r.status === "completed" && r.y !== null && r.y !== undefined && Number.isFinite(Number(r.y)),
-  );
+  const completed = runs.filter((r) => r.status === "completed" && Number.isFinite(toNumber(r.y)));
   const includeBlock = options.includeBlock ?? "auto";
   const lockedBlocks = options.lockedBlocks;
   const strictLockedBlocks = Array.isArray(lockedBlocks) && lockedBlocks.length > 0
@@ -210,7 +209,7 @@ export function analyzeExperiment(runs, factorCodes, options = {}) {
     : (options.include2FI ?? true);
   const model = candidate && include2FI ? candidate : buildModelMatrix(completed, factorCodes, { ...common, include2FI });
   const { X, terms, effectiveRuns, modelBlocks, emptyLockedBlocks, unplannedBlocks, outOfModelRunIds } = model;
-  const y = effectiveRuns.map((r) => Number(r.y));
+  const y = effectiveRuns.map((r) => toNumber(r.y));
   const scope = {
     completedCount: effectiveRuns.length,
     observedCompletedCount: completed.length,

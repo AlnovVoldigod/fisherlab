@@ -6,7 +6,17 @@ export function roundNum(value, digits = 4) {
   if (!Number.isFinite(value)) return null;
   const factor = 10 ** digits;
   const rounded = Math.round((value + Number.EPSILON) * factor) / factor;
+  if (!Number.isFinite(rounded)) return value; // value * factor overflowed; no decimals to round anyway.
   return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * Strict numeric reading of untrusted run fields: numbers and non-blank numeric
+ * strings only. Number() alone turns "", null, false and [] into a real-looking 0.
+ */
+export function toNumber(value) {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
 }
 
 export function transpose(A) {
@@ -188,6 +198,10 @@ export function columnPivotRank(X, tol = 1e-9) {
       maxEntry = Math.max(maxEntry, Math.abs(A[r][c]));
     }
   }
+  // NaN fails every comparison below, so it would otherwise be accepted as a pivot.
+  if (!Number.isFinite(maxEntry)) {
+    return { rank: 0, independentCols: [], dependentCols: Array.from({ length: cols }, (_, i) => i) };
+  }
   const cutoff = Math.max(tol, maxEntry * 1e-10);
 
   for (let c = 0; c < cols; c += 1) {
@@ -244,6 +258,7 @@ export function findLinearDependencies(X, termNames = [], rankInfo = null) {
 
   const ind = info.independentCols;
   const results = [];
+  const emptyReason = X.every((row) => row.every(Number.isFinite)) ? "insufficient runs" : "non-numeric factor level";
 
   let Xind = null;
   let invInd = null;
@@ -260,7 +275,7 @@ export function findLinearDependencies(X, termNames = [], rankInfo = null) {
       results.push({
         dependentTerm: depName,
         relatedTerms: [depName],
-        relation: `${depName} = 0 (insufficient runs)`,
+        relation: `${depName} = 0 (${emptyReason})`,
       });
       continue;
     }
@@ -315,6 +330,20 @@ export function findLinearDependencies(X, termNames = [], rankInfo = null) {
  * D_eff = 100 * (det(X^T X)^(1/p)) / N
  */
 export function computeDesignQuality(X) {
+  const quality = measureDesignQuality(X, columnPivotRank(X));
+  // VIFs are centered, so an infinite one only signals collinearity when X has an intercept.
+  const unresolved = quality.maxVif === null
+    || (quality.maxVif === Infinity && X.every((row) => row[0] === 1));
+  if (!quality.fullRank || !unresolved) return quality;
+  // Full rank only on paper: the Gram matrix squares the condition number, so OLS on this X would
+  // return wrong effects. Drop the weakest pivot column(s) so every caller sees one verdict.
+  for (let tol = 1e-8; ; tol *= 10) {
+    const rankInfo = columnPivotRank(X, tol);
+    if (rankInfo.rank < quality.p) return measureDesignQuality(X, rankInfo);
+  }
+}
+
+function measureDesignQuality(X, rankInfo) {
   const n = X.length;
   const p = n ? X[0].length : 0;
   if (n === 0 || p === 0) {
@@ -325,7 +354,6 @@ export function computeDesignQuality(X) {
       independentCols: [], dependentCols: [],
     };
   }
-  const rankInfo = columnPivotRank(X);
   const fullRank = rankInfo.rank === p && n >= p;
   const XtX = gramMatrix(X);
   const det = fullRank ? Math.max(0, determinant(XtX)) : 0;
