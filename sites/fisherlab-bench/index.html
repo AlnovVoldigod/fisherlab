@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FisherLab Bench — Mid-Experiment DoE Partial Run Repair &amp; Cross-Origin Protocol Bench</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312253a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 25V7m0 18h18M11 20l5-6 4 3 5-8'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/bench-page.js"></script>
   <script type="module" src="site.js"></script>
@@ -40,6 +41,7 @@
         </div>
         <p id="guide-note" class="hero-note">Synthetic data. No account, API key, or model call needed.</p>
       </div>
+      <div class="hero-side">
       <aside class="scenario-card" aria-labelledby="scenario-heading">
         <span class="scenario-label">WORKED EXAMPLE / 01</span>
         <h2 id="scenario-heading">Four runs get spoiled</h2>
@@ -49,6 +51,11 @@
         </dl>
         <p>Can three planned runs restore all six model terms? Compare them with a four-run repeat.</p>
       </aside>
+      <ul class="boundary-key" aria-label="What stays private and what can be shared">
+        <li class="zone-private"><span class="zone-tag zone-tag-private">Private</span> Factor names and hypothesis notes stay in this browser.</li>
+        <li class="zone-public"><span class="zone-tag zone-tag-public">Public</span> Coded runs, blocks, and SHA-256 commitments can be shared.</li>
+      </ul>
+      </div>
     </section>
 
     <section class="preset-section" aria-labelledby="preset-heading">
@@ -143,6 +150,7 @@
         </div>
       </div>
 
+      <p id="bench-block2-hint" class="hint" hidden>No active planned Block 2 runs are left to lose in this experiment.</p>
       <p id="workspace-feedback" class="workspace-feedback" role="status" hidden></p>
       <div class="workspace-persistence">
         <details id="workspace-backup">
@@ -165,9 +173,9 @@
       </div>
       <div id="damage-banner" class="damage-banner" role="status" hidden></div>
 
-      <p id="bench-block2-hint" class="hint" hidden>No active planned Block 2 runs in this experiment.</p>
       <div id="view-run-sheet">
         <p id="measurement-keyboard-hint" class="hint">When editing a measurement, press Enter or Tab to save and move to the next measurement. Shift+Tab moves back after an edit.</p>
+        <p class="hint wide-table-hint">Scroll the table sideways for measurements, status, and quick actions.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Editable experimental run sheet">
           <table class="data-table">
             <thead id="run-sheet-head"></thead>
@@ -259,15 +267,22 @@
       <section class="panel" aria-labelledby="vault-heading">
         <div class="panel-head">
           <h2 id="vault-heading">Local <code>sly_data</code> Privacy Vault &amp; Live Cross-Origin Bridge</h2>
-          <span class="hint">Stays in browser — stripped before peer calls</span>
+          <span class="hint">Names stay here. Only the coded request below can leave.</span>
         </div>
-        <div id="sly-factor-list" class="vault-list"></div>
-        <label class="vault-hyp">Private Hypothesis Note (never transmitted)
-          <input id="private-hypothesis-input" type="text" maxlength="200">
-        </label>
-        <pre id="outbound-preview" class="preview-pre"></pre>
-        <div class="bridge-cta-row">
-          <button type="button" id="btn-live-bridge-audit" class="primary-btn" aria-controls="bridge-consent-card">Verify Live on Protocol Registry (Origin B, Zero-Key)</button>
+        <div class="data-zone zone-private" role="group" aria-labelledby="zone-private-tag">
+          <p class="zone-head"><span id="zone-private-tag" class="zone-tag zone-tag-private">Private · this browser only</span></p>
+          <div id="sly-factor-list" class="vault-list"></div>
+          <label class="vault-hyp">Private Hypothesis Note (never transmitted)
+            <input id="private-hypothesis-input" type="text" maxlength="200">
+          </label>
+        </div>
+        <p class="zone-cut"><span>Names and notes stop here</span></p>
+        <div class="data-zone zone-public" role="group" aria-labelledby="zone-public-tag">
+          <p class="zone-head"><span id="zone-public-tag" class="zone-tag zone-tag-public">Public · coded request</span></p>
+          <pre id="outbound-preview" class="preview-pre"></pre>
+          <div class="bridge-cta-row">
+            <button type="button" id="btn-live-bridge-audit" class="primary-btn" aria-controls="bridge-consent-card">Verify Live on Protocol Registry (Origin B, Zero-Key)</button>
+          </div>
         </div>
         <div id="bridge-consent-card" class="inline-consent" role="group" aria-label="Confirm sending a coded audit" hidden>
           <p id="bridge-consent-text"></p>
@@ -288,6 +303,8 @@
           <h2 id="seal-heading">Preregister &amp; Seal SHA-256 Commitment</h2>
           <span class="hint">Irreversible lock · Anonymous coded matrix only</span>
         </div>
+        <div class="data-zone zone-public" role="group" aria-labelledby="zone-seal-tag">
+        <p class="zone-head"><span id="zone-seal-tag" class="zone-tag zone-tag-public">Public · SHA-256 commitment</span></p>
         <form id="seal-form" class="compact-form">
           <label>Protocol ID <input name="protocolId" required maxlength="32"></label>
           <label>Anonymous Public Title <input name="publicTitle" required maxlength="120"></label>
@@ -295,6 +312,7 @@
           <button type="submit" class="secondary-btn">Seal SHA-256 Protocol Commitment</button>
         </form>
         <div id="seal-receipt" class="receipt-box" aria-live="polite"></div>
+        </div>
       </section>
     </div>
 

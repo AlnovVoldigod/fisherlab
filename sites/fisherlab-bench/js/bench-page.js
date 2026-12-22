@@ -1253,17 +1253,6 @@ class BenchPage {
       corrMap.set(`${c.termB}|${c.termA}`, c.absCorrelation);
     }
 
-    const cellSize = n > 6 ? 34 : 44;
-    const labelPad = 88;
-    const size = labelPad + n * cellSize + 12;
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
-    svg.setAttribute("width", String(Math.min(size, 380)));
-    svg.setAttribute("height", String(Math.min(size, 380)));
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Primary factor and block collinearity heatmap");
-
     const shortLabel = (t) => {
       if (t.startsWith("Block(")) {
         const inner = t.slice(6, -1).replace(" vs ", "/");
@@ -1272,11 +1261,25 @@ class BenchPage {
       return t;
     };
 
+    const cellSize = n > 6 ? 34 : 44;
+    // Size the gutters to the labels so the grid sits centered under its heading.
+    const labelPad = Math.max(...terms.map((t) => shortLabel(t).length)) * 7 + 16;
+    const topPad = 36;
+    const width = labelPad + n * cellSize + 12;
+    const height = topPad + n * cellSize + 4;
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", String(height));
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Primary factor and block collinearity heatmap");
+
     for (let i = 0; i < n; i += 1) {
       // Row label
       const rl = document.createElementNS(ns, "text");
       rl.setAttribute("x", String(labelPad - 8));
-      rl.setAttribute("y", String(labelPad + i * cellSize + cellSize / 2 + 4));
+      rl.setAttribute("y", String(topPad + i * cellSize + cellSize / 2 + 4));
       rl.setAttribute("text-anchor", "end");
       rl.setAttribute("font-size", "11");
       rl.setAttribute("font-family", "ui-monospace, monospace");
@@ -1284,22 +1287,27 @@ class BenchPage {
       rl.textContent = shortLabel(terms[i]);
       svg.append(rl);
 
-      // Column label
+      // Column label: "Blk 2/1" stacks on two lines so neighbouring block labels cannot collide.
       const cl = document.createElementNS(ns, "text");
-      cl.setAttribute("x", String(labelPad + i * cellSize + cellSize / 2));
-      cl.setAttribute("y", String(labelPad - 10));
       cl.setAttribute("text-anchor", "middle");
       cl.setAttribute("font-size", "11");
       cl.setAttribute("font-family", "ui-monospace, monospace");
       cl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#b91c1c" : "#141923");
-      cl.textContent = shortLabel(terms[i]);
+      const parts = shortLabel(terms[i]).split(" ");
+      parts.forEach((part, k) => {
+        const line = document.createElementNS(ns, "tspan");
+        line.setAttribute("x", String(labelPad + i * cellSize + cellSize / 2));
+        line.setAttribute("y", String(topPad - 8 - (parts.length - 1 - k) * 12));
+        line.textContent = part;
+        cl.append(line);
+      });
       svg.append(cl);
 
       for (let j = 0; j < n; j += 1) {
         const val = i === j ? 1 : (corrMap.get(`${terms[i]}|${terms[j]}`) ?? 0);
         const rect = document.createElementNS(ns, "rect");
         rect.setAttribute("x", String(labelPad + j * cellSize + 1));
-        rect.setAttribute("y", String(labelPad + i * cellSize + 1));
+        rect.setAttribute("y", String(topPad + i * cellSize + 1));
         rect.setAttribute("width", String(cellSize - 2));
         rect.setAttribute("height", String(cellSize - 2));
         rect.setAttribute("rx", "4");
@@ -1324,7 +1332,7 @@ class BenchPage {
 
         const tv = document.createElementNS(ns, "text");
         tv.setAttribute("x", String(labelPad + j * cellSize + cellSize / 2));
-        tv.setAttribute("y", String(labelPad + i * cellSize + cellSize / 2 + 4));
+        tv.setAttribute("y", String(topPad + i * cellSize + cellSize / 2 + 4));
         tv.setAttribute("text-anchor", "middle");
         tv.setAttribute("font-size", "10");
         tv.setAttribute("font-family", "ui-monospace, monospace");
@@ -1439,8 +1447,8 @@ class BenchPage {
       alert.className = "outlier-alert";
       const o = res.flaggedOutliers[0];
       const t = o.externalStudUnbounded ? "unbounded" : (o.externalStud ?? "unavailable");
-      const p = o.bonferroniP === null ? "unavailable" : (o.bonferroniP < 0.000001 ? "< 0.000001" : o.bonferroniP);
-      alert.textContent = `Outlier Glitch Flagged: ${o.runId} (y = ${o.y}, fitted = ${o.fitted}, R-student t = ${t}, Cook's D = ${o.cooksD}, Bonferroni p = ${p}).`;
+      const p = o.bonferroniP === null ? "unavailable" : (o.bonferroniP < 0.000001 ? "< 0.000001" : `= ${o.bonferroniP}`);
+      alert.textContent = `Outlier Glitch Flagged: ${o.runId} (y = ${o.y}, fitted = ${o.fitted}, R-student t = ${t}, Cook's D = ${o.cooksD}, Bonferroni p ${p}).`;
       if (res.withoutOutliers) {
         alert.textContent += ` Without ${res.withoutOutliers.removedRunIds.join(", ")}, RMSE is ${readableNumber(res.withoutOutliers.afterRmse)} (all runs: ${readableNumber(res.rmse)}).`;
       }

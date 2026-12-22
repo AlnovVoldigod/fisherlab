@@ -13,7 +13,7 @@ The official checker tested the production HTTPS URLs below. Both returned **P1,
 
 Checker: [unmodified revision 59efd7299d35](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md), run in Chrome on Ubuntu WSL2. P2 made one real request per site to the existing publisher route; both returned HTTP 200. Otari BYOK was not tested. P3–P6 were scripted checks, not a human pilot.
 
-The current Bench evidence-page update came after this app check. It changes only documentation, not the application or runtime assets; its deployment ID differs from the immutable Bench app tested above. The checker was not rerun on that documentation-only deployment. Registry was not redeployed for this update.
+These results cover build 042b159 only. The code has changed since then: security hardening in both sites and the publisher router, corrections to the statistics core, and interface updates. The vendored Open Agentic Web runtime files are unchanged. The official checker has not been run on this newer version, so the PASS results above do not carry over to it.
 
 ## Public revision 4d6af64: 2026-12-21 22:16 UTC / 22 December 05:16 WIB
 
@@ -37,6 +37,6 @@ The public HTTPS files were matched to these builds. The [official checker](http
 
 - Production HTTPS: **FAIL (exit 1 at P1)** on both origins; P2-P6 were **not checked**. Separate published-file checks passed; they did not supersede the failed page checks.
 - Loopback with local-site mode: **PASS (exit 0)** on both sites, with **S2 WARN** for HTTP. These were not production HTTPS passes. Otari BYOK was skipped.
-- The historical raw log is preserved without editing in the working repository. The public page carries a versioned summary, not raw checker logs. The repro ZIP is a snapshot of the tested app release and can contain earlier documentation.
+- The historical raw log is preserved without editing in the working repository. The public page carries a versioned summary, not raw checker logs. The repro ZIP is rebuilt from the newer code described above, so it is not a snapshot of any build tested here.
 
 Use the [official checker instructions](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md) to recheck the currently served URLs. The browser benchmark button and the Node tests cover application fixtures, not Stage 1.

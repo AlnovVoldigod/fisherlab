@@ -186,6 +186,8 @@ export class RegistryStore {
     this.baselineEffects = new Map();
     this.lastAudit = null;
     this.lastLockReceipt = null;
+    // What browser storage held that failed SEC-05 verification: null, or { kind, count }.
+    this.storageIssue = null;
   }
 
   async ensureReady() {
@@ -221,17 +223,25 @@ export class RegistryStore {
     }
 
     if (this.useStorage && this.storage) {
+      let raw = null;
       try {
-        const raw = this.storage.getItem(STORAGE_KEY);
+        raw = this.storage.getItem(STORAGE_KEY);
+        if (raw && raw.length > 2 * 1024 * 1024) this.storageIssue = { kind: "unreadable", count: 0 };
         if (raw && raw.length <= 2 * 1024 * 1024) {
           const saved = JSON.parse(raw);
           if (isPlainObject(saved) && Array.isArray(saved.locked)) {
+            let rejected = 0;
             for (const item of saved.locked.slice(0, 64)) {
               const verified = await sanitizeStoredLockedProtocol(item);
               if (verified && !this.protocols.has(verified.protocolId)) {
                 this.protocols.set(verified.protocolId, { ...verified, source: "locked" });
+              } else {
+                rejected += 1;
               }
             }
+            if (rejected) this.storageIssue = { kind: "rejected", count: rejected };
+          } else {
+            this.storageIssue = { kind: "unreadable", count: 0 };
           }
           if (isPlainObject(saved) && Number.isInteger(saved.version) && saved.version > this.version && saved.version <= 100000) {
             this.version = saved.version;
@@ -239,6 +249,7 @@ export class RegistryStore {
         }
       } catch {
         // Ignore corrupt localStorage and continue with clean seeded records.
+        if (raw) this.storageIssue = { kind: "unreadable", count: 0 };
       }
     }
   }
@@ -251,9 +262,17 @@ export class RegistryStore {
         STORAGE_KEY,
         JSON.stringify({ version: this.version, locked }),
       );
+      this.storageIssue = null;
     } catch {
       // Non-fatal in private browsing modes.
     }
+  }
+
+  /** Rewrites browser storage with verified records only. Returns false if nothing was removed. */
+  discardRejectedStorage() {
+    if (!this.storageIssue) return false;
+    this._persist();
+    return this.storageIssue === null;
   }
 
   listProtocols() {

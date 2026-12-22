@@ -4,26 +4,35 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>doe-repair-core — Public Source, Fixtures, License &amp; Live Reproducer (FisherLab)</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312253a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 25V7m0 18h18M11 20l5-6 4 3 5-8'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="../styles.css">
   <style>
     .code-wrap { max-width: 980px; margin: 24px auto 48px; padding: 0 20px; display: flex; flex-direction: column; gap: 18px; }
-    .file-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .file-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
     .file-card { background: #fbfbfa; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
     .file-card a { font: 700 13px var(--mono); color: var(--cobalt-dark); text-decoration: none; }
     .file-card a:hover { text-decoration: underline; }
     .judge-steps { padding-inline-start: 1.25rem; line-height: 1.55; }
     .judge-steps li { margin-block: .45rem; }
     .judge-evidence a, .file-card a { overflow-wrap: anywhere; }
+    .code-wrap h1 { margin: 0 0 .75rem; color: var(--navy-deep); font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.15; letter-spacing: -.02em; }
+    .code-wrap .panel > :last-child { margin-bottom: 0; }
+    .code-wrap a:not([class]) { color: var(--cobalt); text-underline-offset: 2px; }
     .file-card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
     .live-out { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 14px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-x: auto; margin-top: 12px; }
-    @media (max-width: 760px) { .file-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) {
+      .code-wrap { padding: 0 14px; }
+      .file-grid { grid-template-columns: minmax(0, 1fr); }
+      .file-card a { display: inline-block; padding-block: 8px; }
+      .file-card p { margin-top: 0; }
+    }
   </style>
 </head>
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand-lockup">
-        <span class="brand-mark" aria-hidden="true">F</span>
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M6 25V7m0 18h20" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10 20 5-6 5 3 5-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="9" r="2.4" fill="currentColor"/></svg></span>
         <div>
           <div class="brand-name">doe-repair-core · Public Source &amp; Evidence</div>
           <div class="brand-sub">Zero-dependency Isomorphic ESM Package · Apache-2.0 License · Accessible Without Login</div>
@@ -57,7 +66,7 @@
         <li><a href="https://9d39d782.fisherlab-registry.pages.dev/">Immutable Registry tested (9d39d782)</a></li>
       </ul>
       <p>P2 used the existing publisher route once per site (HTTP 200). Otari BYOK was not tested. P3–P6 were scripted, not a human pilot.</p>
-      <p>This is a later Bench evidence-page update, not a new app test. The application and runtime assets are unchanged from the linked app build; Bench’s deployment ID differs. Registry was not redeployed for this update.</p>
+      <p><strong>These results cover build <code>042b159</code> only.</strong> The code has changed since then: security hardening in both sites and the publisher router, corrections to the statistics core, and interface updates. The vendored Open Agentic Web runtime files are unchanged. The official checker has not been run on this newer version, so the PASS results above do not carry over to it.</p>
       <p><a href="./files/CHECKER_EVIDENCE.md">Read the redacted summary, full deployment IDs, and prior Stage 1 records</a>.</p>
     </section>
 

@@ -112,7 +112,6 @@ code { font-family: var(--mono); font-size: 0.9em; background: #eef2f6; padding:
 .warn-btn:hover { background: #fef3c7; }
 .ghost-btn { background: #fff; color: var(--ink); border-color: var(--border); }
 .ghost-btn:hover:not(:disabled) { background: #f1f5f9; }
-.ghost-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .mini-btn { padding: 4px 8px; font-size: 12px; background: #fff; border-color: var(--border); color: var(--ink); }
 
 .damage-banner {
@@ -176,6 +175,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: #eef2f6; padding:
   background: #0f172a; color: #e2e8f0; border-radius: 8px;
   padding: 12px; font: 12px/1.45 var(--mono); overflow-x: auto; margin-top: 12px;
 }
+.preview-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .analysis-grid {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start;
@@ -294,15 +294,25 @@ code { font-family: var(--mono); font-size: 0.9em; background: #eef2f6; padding:
 #agent-app .ns-consent-actions { flex-wrap: wrap; }
 #agent-app .ns-consent-actions button { white-space: nowrap; }
 
+body > dialog { color: var(--ink); background: #fff; }
+body > dialog::backdrop { background: rgb(12 32 50 / 0.5); }
 body > dialog h2 { margin: 0 0 12px; font: 700 1.25em system-ui, sans-serif; }
-body > dialog button { margin-right: 8px; }
+/* The confirming button comes first and is filled; every later button is the outlined way out. */
+body > dialog > button {
+  min-height: 44px; margin: 8px 8px 0 0; padding: 10px 16px;
+  border: 1px solid var(--cobalt); border-radius: 8px;
+  background: var(--cobalt); color: #fff; font: 600 14px var(--sans); cursor: pointer;
+}
+body > dialog > button:hover { background: var(--cobalt-dark); }
+body > dialog > button ~ button { background: #fff; color: var(--ink); border-color: #64748b; }
+body > dialog > button ~ button:hover { background: #f1f5f9; }
+body > dialog summary { cursor: pointer; padding-block: 6px; }
 .assistant-review { max-width: 640px; width: 85%; max-height: 85vh; overflow: auto; border: 1px solid #888; border-radius: 12px; padding: 24px; font: 16px system-ui, sans-serif; }
 .assistant-review dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: 4px 16px; margin: 12px 0; }
 .assistant-review dt { font-weight: 600; }
 .assistant-review dd { margin: 0; overflow-wrap: anywhere; }
 .assistant-review details { margin: 12px 0; }
 .assistant-review pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.assistant-review .assistant-decline { background: transparent; color: inherit; border: 1px solid currentColor; }
 
 @media (max-width: 900px) {
   .kpi-strip { grid-template-columns: repeat(2, 1fr); }
@@ -346,7 +356,7 @@ button:disabled { cursor: not-allowed; }
   font: 700 .72rem/1.4 var(--mono); letter-spacing: .1em;
 }
 .scenario-card {
-  min-width: 0; align-self: stretch; padding: clamp(1.15rem, 2.25vw, 1.8rem);
+  min-width: 0; padding: clamp(1.15rem, 2.25vw, 1.8rem);
   border: 1px solid #314a61; border-radius: 12px;
   background: var(--navy); color: #f7fafc;
 }
@@ -367,7 +377,7 @@ a.ghost-btn, a.primary-btn, a.secondary-btn { display: inline-flex; align-items:
   .toolbar-actions, .toolbar { min-width: 0; }
   :where(.primary-btn, .secondary-btn, .warn-btn, .ghost-btn, .mini-btn, input, select) { min-height: 44px; }
   .primary-btn, .secondary-btn, .warn-btn, .ghost-btn, .mini-btn {
-    white-space: normal; overflow-wrap: anywhere; text-align: left;
+    white-space: normal; overflow-wrap: anywhere; text-align: center;
   }
   .topbar-meta .mono-pill { margin-right: auto; max-width: 100%; }
   .assistant-panels { grid-template-columns: minmax(0, 1fr); }
@@ -410,7 +420,7 @@ a.ghost-btn, a.primary-btn, a.secondary-btn { display: inline-flex; align-items:
   margin: -8px 0 1px; padding: .7rem .9rem; border: 1px solid #c5d4df; border-radius: 8px;
   background: #edf3f8; color: #294559; font-size: .84rem; overflow-wrap: anywhere;
 }
-.section-eyebrow { margin-bottom: .2rem; }
+.section-eyebrow { margin-bottom: .45rem; }
 .workspace-rank { margin: .2rem 0 0; font-size: .82rem; font-weight: 650; color: #294559; }
 .workspace-feedback {
   margin: 0 0 12px; padding: .7rem .85rem; color: #125c46; background: #effaf3;
@@ -501,3 +511,60 @@ a.ghost-btn, a.primary-btn, a.secondary-btn { display: inline-flex; align-items:
 .compare-scope-hint { margin: -.25rem 0 .5rem; }
 .analysis-table-region { max-width: 100%; }
 .entry-status:empty { margin: 0; }
+
+/* Data boundary: plum + dashed = never leaves the browser, cobalt + solid = coded and shareable. */
+.zone-tag {
+  display: inline-block; padding: 3px 9px; border-radius: 5px;
+  color: #fff; font: 700 12px/1.4 var(--mono);
+}
+.zone-tag-private { background: #6b2a54; }
+.zone-tag-public { background: var(--cobalt-dark); }
+.hero-side { min-width: 0; display: grid; gap: 12px; }
+.boundary-key { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: .84rem; }
+.boundary-key li {
+  display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 8px; color: var(--ink);
+}
+.boundary-key .zone-tag { text-align: center; }
+.zone-private { border: 1.5px dashed #9d6b8a; background: #fcf8fb; }
+.zone-public { border: 1.5px solid #9db8ea; background: #f5f9ff; }
+.data-zone { min-width: 0; padding: 12px; border-radius: 10px; }
+.zone-head { margin: 0 0 10px; }
+.zone-cut {
+  display: flex; align-items: center; gap: 10px; margin: 10px 0;
+  color: #6b2a54; font: 700 12px var(--mono);
+}
+.zone-cut::before, .zone-cut::after { content: ""; flex: 1; border-top: 1.5px dashed #9d6b8a; }
+
+/* Headings that receive scripted focus: the ring hugs the text and clears its neighbours. */
+:where(h1, h2, h3)[tabindex="-1"] { width: fit-content; max-width: 100%; }
+:where(h1, h2, h3)[tabindex="-1"]:focus-visible { outline-width: 2px; outline-offset: 2px; border-radius: 2px; }
+#repair-view-heading { margin-bottom: .5rem; }
+
+/* Row headers keep the row's state color and stay visible while the table scrolls sideways. */
+:where(.data-table, .compare-table) tbody tr:not([class]) { background: #fff; }
+.data-table tbody th[scope="row"], .compare-table tbody th[scope="row"] {
+  position: sticky; left: 0; background: inherit; box-shadow: inset -1px 0 0 var(--border);
+}
+.data-table .mini-btn { white-space: nowrap; overflow-wrap: normal; }
+.data-table td.mono { white-space: nowrap; }
+.analysis-table-region { margin-top: 10px; }
+.heatmap-wrap svg { max-width: 100%; height: auto; }
+
+/* No empty frames before a replication is loaded or while no comparison exists. */
+.rep-grid:has(> .table-wrap:empty), .forest-wrap:empty { display: none; }
+.rep-grid:has(> .forest-wrap:empty) { grid-template-columns: minmax(0, 1fr); }
+
+:is(.primary-btn, .secondary-btn, .warn-btn, .ghost-btn, .mini-btn):disabled {
+  background: #eef2f6; color: var(--muted); border-color: var(--border); cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+  /* Both dialog choices stay on screen without scrolling the dialog. */
+  .assistant-review { width: calc(100% - 20px); max-width: none; max-height: calc(100dvh - 20px); padding: 18px; font-size: 15px; line-height: 1.4; }
+  .assistant-review :where(p, dl, details) { margin-block: 8px; }
+  .assistant-review dd { margin-bottom: 6px; }
+  .toolbar-actions > :where(button, a), .hero-actions > * { flex: 1 1 auto; justify-content: center; }
+  .bridge-cta-row .primary-btn, .compact-form > button { width: 100%; }
+  :where(.builder-drawer, .damage-banner, .repair-scope, .eval-drawer) summary { padding-block: 12px; }
+}

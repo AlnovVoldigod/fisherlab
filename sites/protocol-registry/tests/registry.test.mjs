@@ -225,3 +225,30 @@ test("SEC-05: RegistryStore verifies schema and SHA-256 of localStorage locked p
   assert.ok(!ids.includes("FL-BAD-HASH"));
   assert.equal(Object.hasOwn(reader.getProtocol("FL-VALID-LOCK").protocol, "injectedExtra"), false);
 });
+
+test("RegistryStore reports rejected storage and removes it only on request, keeping verified locks", async () => {
+  const KEY = "fisherlab_protocol_registry_v1";
+  const mem = new Map();
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  const open = async () => new RegistryStore({ storage, useStorage: true }).ensureReady();
+
+  const writer = await open();
+  assert.equal(writer.storageIssue, null, "Empty storage is not an issue");
+  await writer.lockProtocol({ proposalSlug: "FL-KEEP", title: "Anonymous kept protocol", factors: 3, fractionPower: 0, blocks: 2, expectedVersion: 1 });
+  const saved = JSON.parse(mem.get(KEY));
+  saved.locked.push({ protocolId: "FL-BROKEN" }, { ...saved.locked[0], protocolId: "FL-TAMPER" });
+  mem.set(KEY, JSON.stringify(saved));
+
+  const reader = await open();
+  assert.deepEqual(reader.storageIssue, { kind: "rejected", count: 2 });
+  assert.equal(JSON.parse(mem.get(KEY)).locked.length, 3, "Loading must not delete anything by itself");
+  assert.equal(reader.discardRejectedStorage(), true);
+  assert.deepEqual(JSON.parse(mem.get(KEY)).locked.map((p) => p.protocolId), ["FL-KEEP"]);
+  assert.equal(reader.discardRejectedStorage(), false);
+  assert.equal((await open()).storageIssue, null);
+
+  mem.set(KEY, "{not json");
+  const unreadable = await open();
+  assert.equal(unreadable.storageIssue.kind, "unreadable");
+  assert.equal(unreadable.listProtocols().count, 4);
+});

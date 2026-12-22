@@ -138,6 +138,14 @@ export class RegistryPage {
   bindEvents() {
     if (typeof document === "undefined") return;
 
+    document.querySelector("#btn-storage-discard")?.addEventListener("click", () => {
+      const removed = this.store.discardRejectedStorage();
+      this.renderStorageNotice(removed
+        ? "Rejected data removed from this browser. Verified protocols are unchanged."
+        : "This browser did not allow the change. The rejected data is still ignored.");
+      if (removed) document.querySelector("#ledger-heading")?.focus({ preventScroll: true });
+    });
+
     document.querySelector("#btn-open-polymer-audit")?.addEventListener("click", () => {
       this.selectProtocol("FL-POLYMER-2026", { focusAudit: true });
     });
@@ -261,8 +269,37 @@ export class RegistryPage {
 
   render() {
     if (typeof document === "undefined") return;
+    this.renderStorageNotice();
     this.renderProtocolList();
     this.renderRunChecklist();
+  }
+
+  /** Says when saved records were refused at load, instead of dropping them silently. */
+  renderStorageNotice(message = "") {
+    const box = document.querySelector("#storage-notice");
+    const text = document.querySelector("#storage-notice-text");
+    const discard = document.querySelector("#btn-storage-discard");
+    if (!box || !text || !discard) return;
+    const issue = this.store.storageIssue;
+    box.hidden = !issue && !message;
+    discard.hidden = !issue;
+    if (message) text.textContent = message;
+    else if (issue?.kind === "rejected") {
+      text.textContent = `${issue.count} saved ${issue.count === 1 ? "record" : "records"} failed SHA-256 or format checks and ${issue.count === 1 ? "was" : "were"} not loaded. Every protocol listed below is verified.`;
+    } else if (issue) {
+      text.textContent = "Saved records in this browser could not be read and were not loaded. The built-in protocols below are verified.";
+    }
+  }
+
+  /** Copies the full commitment, or selects it when the clipboard is unavailable. */
+  async copyCommitment(sha256, source, notice) {
+    try {
+      await navigator.clipboard.writeText(sha256);
+      notice.textContent = "Copied full SHA-256.";
+    } catch {
+      window.getSelection()?.selectAllChildren(source);
+      notice.textContent = "Clipboard unavailable. The hash is selected; copy it manually.";
+    }
   }
 
   renderProtocolList() {
@@ -296,7 +333,8 @@ export class RegistryPage {
 
       const hash = document.createElement("div");
       hash.className = "proto-hash";
-      hash.textContent = `SHA-256: ${p.commitmentSha256.slice(0, 24)}…`;
+      hash.textContent = `SHA-256: ${p.commitmentSha256.slice(0, 12)}…${p.commitmentSha256.slice(-8)}`;
+      hash.title = p.commitmentSha256;
 
       card.append(top, title, hash);
       card.addEventListener("click", () => this.selectProtocol(p.protocolId));
@@ -318,12 +356,29 @@ export class RegistryPage {
     if (block2Hint) block2Hint.hidden = hasBlock2;
 
     header.replaceChildren();
+    const zoneTag = document.createElement("span");
+    zoneTag.className = "zone-tag zone-tag-public";
+    zoneTag.textContent = "Public · SHA-256 committed";
     const metaTitle = document.createElement("strong");
     metaTitle.textContent = `${p.protocolId} — ${p.title}`;
     const metaLine = document.createElement("div");
     metaLine.className = "meta-sub";
-    metaLine.textContent = `Defining relation: ${p.definingRelation} | Commitment: ${p.commitmentSha256}`;
-    header.append(metaTitle, metaLine);
+    metaLine.textContent = `Defining relation: ${p.definingRelation}`;
+    const hashRow = document.createElement("div");
+    hashRow.className = "hash-row";
+    const hashText = document.createElement("code");
+    hashText.className = "hash-full";
+    hashText.textContent = p.commitmentSha256;
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "mini-btn";
+    copyBtn.textContent = "Copy SHA-256";
+    const copyNotice = document.createElement("span");
+    copyNotice.className = "hint";
+    copyNotice.setAttribute("role", "status");
+    copyBtn.addEventListener("click", () => this.copyCommitment(p.commitmentSha256, hashText, copyNotice));
+    hashRow.append(hashText, copyBtn, copyNotice);
+    header.append(zoneTag, metaTitle, metaLine, hashRow);
 
     tbody.replaceChildren();
     for (const r of p.plannedRuns) {
@@ -418,7 +473,7 @@ export class RegistryPage {
       const modelPill = document.createElement("div");
       const isModelClean = report.modelStatus === "FULL_RANK";
       modelPill.className = `verdict-pill ${isModelClean ? "verdict-ok" : "verdict-alert"}`;
-      modelPill.textContent = `Model: ${report.modelEstimabilityStatus}`;
+      modelPill.textContent = `Model: ${report.modelEstimabilityStatus.replace(/^Model /, "")}`;
       pillRow.append(modelPill);
     }
 
