@@ -49,7 +49,7 @@
     <section class="panel judge-evidence" id="judge" aria-labelledby="judge-title">
       <h1 id="judge-title">Four runs lost. What can the experiment still tell you?</h1>
       <p>FisherLab keeps the preregistered model fixed when runs go missing. Compare a recovery plan before spending another print run, then check the missing runs on a second site without sending factor names or outcomes.</p>
-      <p><a href="#stage1-e898cdc">Official Stage 1 results for the current release e898cdc</a></p>
+      <p><a href="#stage1-afd5289">Official Stage 1 results for the current release afd5289</a></p>
       <ol class="judge-steps">
         <li>Open the <a href="../?preset=polymer_res4">synthetic Polymer example in Bench</a>. Click <strong>Simulate: Lose Entire Block 2</strong>. The locked model drops from <strong>6/6 to 3/6</strong>. The missing block is not silently removed from the model.</li>
         <li>Click <strong>Switch to Repair Comparison Table</strong>. <strong>Composite +3</strong> regains 6/6 rank at a projected <strong>90.71% D-efficiency</strong>; <strong>Exact +4</strong> regains 6/6 at <strong>100%</strong>. More precision costs one more run in this example. Neither option is measured data.</li>
@@ -58,8 +58,22 @@
       <p><a href="./files/JUDGE_HANDOFF.md">Full judge instructions and evidence notes</a> · <a href="./files/PILOT_PROTOCOL.md">Spreadsheet pilot protocol</a>. The repro ZIP includes the input CSVs and scorecard template. No pilot result has been measured.</p>
     </section>
 
+    <section class="panel judge-evidence" aria-labelledby="stage1-afd5289">
+      <h2 id="stage1-afd5289">Official Stage 1: current release <code>afd5289</code></h2>
+      <p><strong>P1, P2, P3, P4, P5 and P6: PASS on both sites (exit 0).</strong> No FAIL, WARN or rejected tool names. Checked on 22 December 2026, 19:44 WIB (12:44 UTC) with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">unmodified official checker, revision 59efd7299d35</a>, in Chrome 159 on Ubuntu WSL2.</p>
+      <ul>
+        <li><a href="https://b43b9edf.fisherlab-bench.pages.dev/">Immutable Bench tested (b43b9edf)</a>, commit <code>19037c0</code></li>
+        <li><a href="https://d73a4c38.fisherlab-registry.pages.dev/">Immutable Registry tested (d73a4c38)</a>, commit <code>e898cdc</code></li>
+        <li>Publisher router: Worker version <code>41cc16c9</code>, commit <code>afd5289</code>, model <code>@cf/meta/llama-3.3-70b-instruct-fp8-fast</code></li>
+      </ul>
+      <p>P2 returned HTTP 200 on the first visit on both sites. Otari BYOK was not tested. P3–P6 were scripted, not a human pilot. Partner checks: Bench to <code>trial_desk</code>, Bench to Registry, and Registry to Bench all returned OK (exit 0).</p>
+      <p><strong>Live partner chat:</strong> one real turn asked <code>trial_desk</code> how often luck alone produces 39/50 as the best of 12 tries averaging 32.5. After one consent prompt it answered <strong>34.2%</strong>, with an expected best of <strong>37.9</strong>, in 6 calls and 30 seconds. An independent binomial calculation agrees. None of the private values appeared in 55 captured payloads. Before the <code>afd5289</code> router fix, the same question ended without an answer.</p>
+      <p><strong>These results cover the three builds listed above.</strong> This evidence-only update was added afterwards. The checker was not re-run on the documentation-only Bench update that carries it.</p>
+      <p><a href="./files/CHECKER_EVIDENCE.md">Read the full summary, chat test limits, partner warnings, deployment IDs, and prior Stage 1 records</a>.</p>
+    </section>
+
     <section class="panel judge-evidence" aria-labelledby="stage1-e898cdc">
-      <h2 id="stage1-e898cdc">Official Stage 1: current release <code>e898cdc</code></h2>
+      <h2 id="stage1-e898cdc">Earlier Stage 1 record: release <code>e898cdc</code></h2>
       <p><strong>P1, P2, P3, P4, P5 and P6: PASS on both sites (exit 0).</strong> No FAIL, WARN or rejected tool names. Checked on 22 December 2026, 19:12 WIB (12:12 UTC) with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">unmodified official checker, revision 59efd7299d35</a>, in Chrome 159 on Ubuntu WSL2.</p>
       <ul>
         <li><a href="https://82cf340b.fisherlab-bench.pages.dev/">Immutable Bench tested (82cf340b)</a></li>
@@ -67,8 +81,8 @@
         <li>Publisher router: Worker version <code>d3f52074</code>, model <code>@cf/meta/llama-3.3-70b-instruct-fp8-fast</code></li>
       </ul>
       <p>P2 returned HTTP 200 on both sites; on Bench this was the checker’s second visit, because the first sent no model request. Otari BYOK was not tested. P3–P6 were scripted, not a human pilot.</p>
-      <p>Partner checks: Bench to <code>trial_desk</code>, Bench to Registry, and Registry to Bench all returned OK (exit 0). A real live chat turn through <code>trial_desk</code> has not yet been run manually.</p>
-      <p><strong>These results cover commit <code>e898cdc</code> (Bench <code>82cf340b</code>, Registry <code>d73a4c38</code>).</strong> This evidence-only update was added afterwards. The checker was not re-run on the documentation-only Bench update.</p>
+      <p>Partner checks: Bench to <code>trial_desk</code>, Bench to Registry, and Registry to Bench all returned OK (exit 0). No real chat turn through <code>trial_desk</code> had been run at that point; see <a href="#stage1-afd5289">the current release</a>.</p>
+      <p><strong>These results cover commit <code>e898cdc</code> (Bench <code>82cf340b</code>, Registry <code>d73a4c38</code>).</strong> The documentation-only Bench update that followed, <code>b43b9edf</code>, is covered by the current release.</p>
       <p><a href="./files/CHECKER_EVIDENCE.md">Read the full summary, partner warnings, deployment IDs, and prior Stage 1 records</a>.</p>
     </section>
 
@@ -80,7 +94,7 @@
         <li><a href="https://9d39d782.fisherlab-registry.pages.dev/">Immutable Registry tested (9d39d782)</a></li>
       </ul>
       <p>P2 used the existing publisher route once per site (HTTP 200). Otari BYOK was not tested. P3–P6 were scripted, not a human pilot.</p>
-      <p><strong>These results cover build <code>042b159</code> only.</strong> The code has changed since then: security hardening in both sites and the publisher router, corrections to the statistics core, and interface updates. The vendored Open Agentic Web runtime files are unchanged. The newer version was checked separately; see <a href="#stage1-e898cdc">the current release</a>.</p>
+      <p><strong>These results cover build <code>042b159</code> only.</strong> The code has changed since then: security hardening in both sites and the publisher router, corrections to the statistics core, and interface updates. The vendored Open Agentic Web runtime files are unchanged. Newer versions were checked separately; see <a href="#stage1-afd5289">the current release</a>.</p>
       <p><a href="./files/CHECKER_EVIDENCE.md">Read the redacted summary, full deployment IDs, and prior Stage 1 records</a>.</p>
     </section>
 
