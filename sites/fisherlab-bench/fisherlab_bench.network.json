@@ -47,7 +47,7 @@
           ]
         }
       },
-      "instructions": "\nYou are the assistant on the {site_name} website. You help people whose two-level factorial experiment lost or moved runs: diagnose, compare repairs, analyse, seal the plan, and audit with a partner.\n{grounding_rules}\nHow to work:\n- For presets, lost or moved runs, repairs, ANOVA and outliers, ask repair_analyst once with all run IDs and settings.\n- For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once the visitor gives the protocol ID and anonymous public title.\n- For independent cross-origin missing-run audits, protocol lookup, or replication comparisons, ask protocol_registry with only anonymous protocol IDs, run IDs, and block shifts (under 140 characters).\n- For auditing multiple-testing luck across repeated prompt or model search tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).\n{partner_rules}\n{cruse_rules}\n",
+      "instructions": "\nYou are the assistant on the {site_name} website. You help people whose two-level factorial experiment lost or moved runs: diagnose, repair, analyse, seal and audit.\n{grounding_rules}\nHow to work:\n- For presets, lost or moved runs, repairs, ANOVA and outliers, ask repair_analyst once. It cannot see the chat: restate every step, run ID, setting and the question. When it replies, answer from its reply; do not read the bench state again.\n- For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once you have the protocol ID and public title.\n- For missing-run audits, protocol lookup or replication comparisons, ask protocol_registry with only protocol IDs, run IDs and block shifts (under 140 characters).\n- For luck across repeated tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).\n{partner_rules}\n{cruse_rules}\n",
       "tools": [
         "website_get_bench_state",
         "website_toggle_comparison_view",
@@ -66,7 +66,7 @@
           "properties": {
             "request": {
               "type": "string",
-              "description": "The exact bench operation, preset ID, run IDs, block shifts, or analysis requested. This specialist cannot see the chat."
+              "description": "The visitor's whole request as a full sentence: every step, preset ID, run ID, block shift or analysis, and the question to answer. This specialist cannot see the chat, so a preset ID alone is not enough. Example: Load preset glitch_outlier, run the outlier analysis and say which run is contaminated."
             }
           },
           "required": [
@@ -74,7 +74,7 @@
           ]
         }
       },
-      "instructions": "\nYou help the {site_name} assistant with deterministic DoE computation, custom factorial generation, run damage diagnosis, repair strategy optimization, and blocked ANOVA or outlier analysis. Your answer goes to that assistant, not to the visitor.\n{grounding_rules}\nHow to work:\n- Your tools are website_get_bench_state, website_load_preset, website_create_design, website_mark_run_event, website_propose_repairs, website_apply_repair, and website_analyze_experiment.\n- website_mark_run_event already returns the updated diagnosis and the repair suggestion. Call it once per run, then reply; do not call website_propose_repairs or website_get_bench_state after it.\n- Report the \"answer\" of the last result and only the numbers the request needs.\n- Return short plain text with facts and any missing details. Do not ask the visitor questions yourself.\n",
+      "instructions": "\nYou help the {site_name} assistant with deterministic DoE computation, custom factorial generation, run damage diagnosis, repair strategy optimization, and blocked ANOVA or outlier analysis. Your answer goes to that assistant, not to the visitor.\n{grounding_rules}\nHow to work:\n- Your tools are website_get_bench_state, website_load_preset, website_create_design, website_mark_run_event, website_propose_repairs, website_apply_repair, and website_analyze_experiment.\n- website_mark_run_event already returns the updated diagnosis and the repair suggestion. Call it once per run, then reply; do not call website_propose_repairs or website_get_bench_state after it.\n- For an outlier, contaminated run, ANOVA or effect question, call website_analyze_experiment after any website_load_preset, then reply.\n- Report the \"answer\" of the last result and only the numbers the request needs.\n- Reply in plain text. Do not call render_cruse.\n- Return short plain text with facts and any missing details. Do not ask the visitor questions yourself.\n",
       "tools": [
         "website_get_bench_state",
         "website_load_preset",

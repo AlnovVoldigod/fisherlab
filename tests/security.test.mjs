@@ -824,7 +824,9 @@ test("Router answers: self-links are removed and an empty or number-free reply f
   assert.equal(finalizeAnswer("No figure.", foreign, site), "No figure.");
   // Partner links stay, a partner's text is never promoted to the site's own answer, and plain chat is untouched.
   const partner = "See https://outofhowmany.pages.dev/ for 34.2%.";
-  assert.equal(finalizeAnswer(partner, turn, site), partner);
+  const withPartner = [...turn, { role: "tool", name: "trial_desk", content: "34.2%" }];
+  assert.equal(finalizeAnswer(partner, withPartner, site), partner);
+  assert.match(finalizeAnswer("Luck: 51.2%.", withPartner, site), /^Luck: 51\.2%\.\n\nCheck before using: 51\.2%/);
   assert.equal(finalizeAnswer("No figure.", [turn[0], { role: "tool", name: "trial_desk", content: "34.2%" }], site), "No figure.");
   assert.equal(finalizeAnswer("Hello.", [turn[0]], site), "Hello.");
 });
@@ -885,4 +887,53 @@ test("The Bench reports every assistant write with its arguments", async () => {
     App.page = before;
   }
   assert.deepEqual(notices, ["Assistant: switched the view (mode run_sheet). Undo is available."]);
+});
+
+test("Router state trim: a bench-state read after repair_analyst cannot bury its answer; other reads are untouched", async () => {
+  const { trimRepeatedState } = await import("../worker/publisher-router.js");
+  const state = { role: "tool", name: "website_get_bench_state", content: JSON.stringify({ status: "succeeded", result: { ok: true, diagnosisSummary: "intact", pageFacts: { registryLink: "https://r.example" } } }) };
+  const analyst = { role: "tool", name: "repair_analyst", content: JSON.stringify({ cruse: 1, text: "Run R11 looks contaminated." }) };
+  const user = { role: "user", content: "q" };
+  const out = trimRepeatedState([user, state, analyst, state]);
+  assert.deepEqual(out.slice(0, 3), [user, state, analyst]);
+  assert.doesNotMatch(out[3].content, /diagnosisSummary/);
+  assert.match(out[3].content, /r\.example/);
+  const next = [user, analyst, user, state];
+  assert.deepEqual(trimRepeatedState(next), next);
+  const failed = [user, { ...analyst, content: "Error from tool" }, state];
+  assert.deepEqual(trimRepeatedState(failed), failed);
+});
+
+test("Router figures: invented values and run IDs are replaced by the computed sentence, in text and in widgets", async () => {
+  const { default: worker, unsupportedFigures, resetRateLimitStateForTests: reset } = await import("../worker/publisher-router.js");
+  const answer = "Run sheet: lost R03; moved R07. Suggested repair: 1 extra run: 94.4% of the planned information, 95% intervals 1.15\u00d7 as wide as planned.";
+  const turn = [
+    { role: "user", content: "which repair?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "a", type: "function", function: { name: "repair_analyst", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "a", name: "repair_analyst", content: JSON.stringify({ cruse: 1, text: answer }) },
+  ];
+  const ok = (text) => assert.deepEqual(unsupportedFigures(text, turn), [], text);
+  ok("It keeps 94.4% with 95% intervals 1.15x as wide; about 94%, or 1.2\u00d7. Repeat R03, with 2 steps.");
+  assert.deepEqual(unsupportedFigures("94.4%, but 1.04\u00d7 as wide", turn), ["1.04\u00d7"]);
+  assert.deepEqual(unsupportedFigures("Repeat R05.", turn), ["R05"]);
+  const luck = [{ role: "user", content: "luck?" }, { role: "tool", name: "trial_desk", content: '{"chance":0.3416323203773815,"best":37.866}' }];
+  assert.deepEqual(unsupportedFigures("34.16%, 34%, expected best 37.87", luck), []);
+  assert.deepEqual(unsupportedFigures("It was 1.04.", [{ role: "user", content: "hi" }]), []);
+
+  const ask = async (reply, messages = turn) => {
+    reset();
+    const res = await worker.fetch(new Request("https://router.test/v1/chat/completions", {
+      method: "POST", headers: { Origin: "https://fisherlab-bench.pages.dev", "Content-Type": "application/json" }, body: JSON.stringify({ messages }),
+    }), { AI: { run: async () => reply } });
+    return (await res.json()).choices[0].message;
+  };
+  const widget = (markdown) => ({ response: "", tool_calls: [{ id: "w", type: "function", function: { name: "render_cruse", arguments: JSON.stringify({ presentation: { version: 1, components: [{ type: "report", id: "r", markdown }] } }) } }] });
+  assert.equal((await ask({ response: "94.4% and 1.04\u00d7 as wide" })).content, answer);
+  const bad = await ask(widget("**1.04\u00d7** as wide"));
+  assert.equal(bad.content, answer);
+  assert.ok(!bad.tool_calls?.length);
+  assert.equal((await ask(widget("**1.15\u00d7** as wide"))).tool_calls.length, 1);
+  assert.match((await ask({ response: "The chance is 51.2%." }, luck)).content, /Check before using: 51\.2%/);
+  const inner = [luck[0], { ...luck[1], name: "examiner" }];
+  assert.match((await ask(widget("The chance is 51.2%."), inner)).content, /held back.*51\.2%/);
 });

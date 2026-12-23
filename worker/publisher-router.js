@@ -582,7 +582,37 @@ export function finalizeAnswer(content, messages, origin) {
   const answers = toolAnswers(messages);
   const last = answers.at(-1);
   if (last && (!text || (/\d/.test(last) && !/\d/.test(text)))) return last;
-  return text;
+  const wrong = unsupportedFigures(text, messages);
+  if (!wrong.length) return text;
+  // With a partner's reply in the turn, replacing the text would drop what the partner said: flag it instead.
+  const partner = messages.slice(messages.map((m) => m.role).lastIndexOf("user") + 1)
+    .some((m) => m.role === "tool" && m.name !== "render_cruse" && !OWN_ANSWER_TOOLS.has(m.name));
+  if (last && !partner && !unsupportedFigures(last, messages).length) return last;
+  return `${text}\n\nCheck before using: ${wrong.slice(0, 5).join(", ")} ${wrong.length === 1 ? "is" : "are"} not in the results this reply is based on.`;
+}
+
+/**
+ * Figures and run IDs in `text` that appear nowhere in the conversation's data. Rounding and
+ * fraction-to-percent are accepted. Plain whole numbers up to 10 are ignored: they are mostly wording.
+ * This catches made-up values, not a real value attached to the wrong thing.
+ */
+export function unsupportedFigures(text, messages) {
+  const lastUser = messages.map((m) => m.role).lastIndexOf("user");
+  if (!messages.slice(lastUser + 1).some((m) => m.role === "tool")) return [];
+  // The model's own words from this turn are not evidence for themselves.
+  const data = messages.filter((m, i) => m.role !== "assistant" || i < lastUser).map((m) => m.content).join("\n");
+  const known = [...data.replace(/(\d),(?=\d{3}\b)/g, "$1").matchAll(/\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi)].map((m) => Number(m[0]));
+  const runs = new Set([...data.matchAll(/\bR0*(\d{1,3})\b/g)].map((m) => Number(m[1])));
+  const bad = new Set();
+  for (const m of String(text).matchAll(/\bR0*(\d{1,3})\b/g)) if (!runs.has(Number(m[1]))) bad.add(m[0]);
+  for (const m of String(text).matchAll(/(?<![\w.])((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:e[+-]?\d+)?)(?!\d|[A-Za-wyz_])\s*([%\u00d7x]?)/gi)) {
+    const value = Number(m[1].replace(/,/g, ""));
+    if (!m[2] && !m[3] && value <= 10) continue;
+    const slack = /e/i.test(m[1]) ? Math.abs(value) * 0.05 : 0.5 * 10 ** -(m[2]?.length ?? 0) + 1e-9;
+    const near = (n) => Math.abs(n - value) <= slack;
+    if (!known.some((n) => near(n) || (m[3] === "%" && n <= 1 && near(n * 100)))) bad.add(m[1] + m[3]);
+  }
+  return [...bad];
 }
 
 // Workers AI refuses further calls until 00:00 UTC once the account's daily allocation is used.
@@ -607,6 +637,25 @@ function normalizeMessages(rawMessages = []) {
       if (m.name) out.name = m.name;
     }
     return out;
+  });
+}
+
+// After repair_analyst has answered, small models often re-read the whole bench state and then summarise
+// that instead of the answer. Only the page facts (partner links) of such a later read are passed on.
+export function trimRepeatedState(messages) {
+  let answered = false;
+  return messages.map((m) => {
+    if (m.role === "user") answered = false;
+    if (m.role !== "tool") return m;
+    if (m.name === "repair_analyst") answered = !m.content.startsWith("Error from");
+    if (m.name !== "website_get_bench_state" || !answered) return m;
+    let pageFacts;
+    try { pageFacts = JSON.parse(m.content)?.result?.pageFacts; } catch { return m; }
+    return { ...m, content: JSON.stringify({
+      status: "succeeded",
+      note: "Nothing new since repair_analyst replied. Answer the visitor from that reply, or do the next step they asked for.",
+      result: { ok: true, pageFacts },
+    }) };
   });
 }
 
@@ -719,7 +768,7 @@ export default {
     }
 
     try {
-      const normalized = normalizeMessages(body.messages);
+      const normalized = trimRepeatedState(normalizeMessages(body.messages));
       const maxTokens = Math.max(1, Math.min(Number(body.max_tokens || MAX_TOKENS) || MAX_TOKENS, MAX_TOKENS));
       const lastMessage = normalized[normalized.length - 1];
       const SINGLE_CALL_PARTNERS = new Set(["protocol_registry", "trial_desk"]);
@@ -799,7 +848,23 @@ export default {
         }
       }
 
-      if (!toolCalls?.length) content = finalizeAnswer(content, normalized, origin);
+      let held = "";
+      // Widgets are shown to the visitor as they are, so their figures get the same check.
+      if (toolCalls?.length) {
+        const wrong = [];
+        toolCalls = toolCalls.filter((tc) => {
+          if ((tc?.function?.name || tc?.name) !== "render_cruse") return true;
+          const args = tc?.function?.arguments ?? tc?.arguments ?? "";
+          const found = unsupportedFigures(typeof args === "string" ? args : JSON.stringify(args), normalized);
+          wrong.push(...found);
+          return !found.length;
+        });
+        if (!toolCalls.length && !content && !toolAnswers(normalized).length) {
+          held = `The reply was held back because it used figures that are not in the results (${wrong.slice(0, 5).join(", ")}). Please ask again.`;
+        }
+      }
+      if (held) content = held;
+      else if (!toolCalls?.length) content = finalizeAnswer(content, normalized, origin);
       const payload = buildOpenAiPayload({ content, toolCalls, model: CF_MODEL, stream });
       return new Response(payload.body, {
         status: 200,

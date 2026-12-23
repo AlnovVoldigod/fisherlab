@@ -97,10 +97,14 @@ export function assistantMarkResult(result, proposal) {
   };
 }
 
-export function assistantDesignResult(result) {
+const outlierSentence = (o) => `Run ${o.runId} looks contaminated: measured ${o.y}, model expects ${o.fitted}, Cook's D ${o.cooksD}${o.externalStud === null ? "" : `, R-student ${o.externalStud}`}.`;
+
+// `analysis` is optional: a flagged run is reported at once, so the reply does not depend on a further tool call.
+export function assistantDesignResult(result, analysis = null) {
   if (!result.ok) return result;
   const { diagnosis, ...rest } = result;
-  return { ...rest, answer: `Loaded ${result.designFamily} with ${result.plannedRunCount} runs. Defining relation: ${result.definingRelation}. ${diagnosisAnswer(diagnosis)}`, diagnosis: compactDiagnosis(diagnosis) };
+  const flagged = analysis?.ok ? analysis.flaggedOutliers?.[0] : null;
+  return { ...rest, answer: `Loaded ${result.designFamily} with ${result.plannedRunCount} runs. Defining relation: ${result.definingRelation}. ${diagnosisAnswer(diagnosis)}${flagged ? ` Outlier check: ${outlierSentence(flagged)}` : ""}`, diagnosis: compactDiagnosis(diagnosis) };
 }
 
 export function assistantRepairResult(result) {
@@ -124,7 +128,7 @@ export function assistantAnalysisResult(result) {
   const o = result.flaggedOutliers[0];
   const size = mains.slice(0, 3).map((r) => `${r.term} ${r.effect > 0 ? "+" : ""}${r.effect}${r.pValue === null ? "" : ` (p ${r.pValue < 0.001 ? "< 0.001" : `= ${Number(r.pValue.toPrecision(2))}`})`}`).join(", ");
   const outlier = o
-    ? `Run ${o.runId} looks contaminated: measured ${o.y}, model expects ${o.fitted}, Cook's D ${o.cooksD}${o.externalStud === null ? "" : `, R-student ${o.externalStud}`}.`
+    ? outlierSentence(o)
     : (result.residual.df < 2 ? "There are too few spare runs to test for outliers." : "No run is flagged as an outlier; with few runs this test can miss real ones.");
   return {
     ok: true,

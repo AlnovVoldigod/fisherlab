@@ -9,7 +9,7 @@ import { registerActions as registerBench } from "../bridge/bridge-actions.js";
 import { validateData } from "../runtime/actions.js";
 import { analyzeExperiment } from "../js/core/analysis.mjs";
 import {
-  assistantAnalysisResult, assistantMarkResult, assistantRepairResult, repairAnswer,
+  assistantAnalysisResult, assistantDesignResult, assistantMarkResult, assistantRepairResult, repairAnswer,
 } from "../js/plain-language.js";
 
 const collect = (register) => {
@@ -219,4 +219,17 @@ test("The Lenth screen says when lost runs have made the estimates correlated", 
   assert.equal(lost.lenth.orthogonal, false);
   assert.match(assistantAnalysisResult(lost).answer, /Lenth screen is less reliable/);
   assert.doesNotMatch(assistantAnalysisResult(full).answer, /Lenth screen/);
+});
+
+// The model may stop after loading a preset, so the load result itself must name a contaminated run.
+test("Loading a preset reports a flagged run at once, and only where the analysis flags one", () => {
+  const flagged = {};
+  for (const presetId of ["coffee_blocked", "screening_73", "glitch_outlier", "llm_prompt_eval", "polymer_res4", "yates_potato"]) {
+    const store = new BenchStore();
+    const { answer } = assistantDesignResult(store.loadPreset(presetId), store.analyze());
+    assert.equal(/Outlier check/.test(answer), store.analyze().flaggedOutliers?.length > 0, presetId);
+    if (/Outlier check/.test(answer)) flagged[presetId] = answer;
+  }
+  assert.deepEqual(Object.keys(flagged), ["glitch_outlier"]);
+  assert.match(flagged.glitch_outlier, /Outlier check: Run R11 looks contaminated: measured 77\.5/);
 });

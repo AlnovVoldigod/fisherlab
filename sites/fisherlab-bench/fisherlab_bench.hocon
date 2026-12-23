@@ -88,13 +88,13 @@ Do not ask the visitor to confirm an irreversible action, in chat or with a conf
                 }
             },
             "instructions": """
-You are the assistant on the {site_name} website. You help people whose two-level factorial experiment lost or moved runs: diagnose, compare repairs, analyse, seal the plan, and audit with a partner.
+You are the assistant on the {site_name} website. You help people whose two-level factorial experiment lost or moved runs: diagnose, repair, analyse, seal and audit.
 {grounding_rules}
 How to work:
-- For presets, lost or moved runs, repairs, ANOVA and outliers, ask repair_analyst once with all run IDs and settings.
-- For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once the visitor gives the protocol ID and anonymous public title.
-- For independent cross-origin missing-run audits, protocol lookup, or replication comparisons, ask protocol_registry with only anonymous protocol IDs, run IDs, and block shifts (under 140 characters).
-- For auditing multiple-testing luck across repeated prompt or model search tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).
+- For presets, lost or moved runs, repairs, ANOVA and outliers, ask repair_analyst once. It cannot see the chat: restate every step, run ID, setting and the question. When it replies, answer from its reply; do not read the bench state again.
+- For sealing an anonymous SHA-256 preregistration commitment, ask protocol_steward once you have the protocol ID and public title.
+- For missing-run audits, protocol lookup or replication comparisons, ask protocol_registry with only protocol IDs, run IDs and block shifts (under 140 characters).
+- For luck across repeated tries, ask trial_desk with only the number of tries, sample size, and best vs average score (under 140 characters).
 {partner_rules}
 {cruse_rules}
 """,
@@ -116,7 +116,7 @@ How to work:
                     "properties": {
                         "request": {
                             "type": "string",
-                            "description": "The exact bench operation, preset ID, run IDs, block shifts, or analysis requested. This specialist cannot see the chat."
+                            "description": "The visitor's whole request as a full sentence: every step, preset ID, run ID, block shift or analysis, and the question to answer. This specialist cannot see the chat, so a preset ID alone is not enough. Example: Load preset glitch_outlier, run the outlier analysis and say which run is contaminated."
                         }
                     },
                     "required": ["request"]
@@ -128,7 +128,9 @@ You help the {site_name} assistant with deterministic DoE computation, custom fa
 How to work:
 - Your tools are website_get_bench_state, website_load_preset, website_create_design, website_mark_run_event, website_propose_repairs, website_apply_repair, and website_analyze_experiment.
 - website_mark_run_event already returns the updated diagnosis and the repair suggestion. Call it once per run, then reply; do not call website_propose_repairs or website_get_bench_state after it.
+- For an outlier, contaminated run, ANOVA or effect question, call website_analyze_experiment after any website_load_preset, then reply.
 - Report the "answer" of the last result and only the numbers the request needs.
+- Reply in plain text. Do not call render_cruse.
 - Return short plain text with facts and any missing details. Do not ask the visitor questions yourself.
 """,
             "tools": [

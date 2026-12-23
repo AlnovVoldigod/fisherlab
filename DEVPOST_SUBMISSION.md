@@ -1,6 +1,6 @@
 # FisherLab: repair a broken experiment
 
-**Draft. Release `0903a30` is deployed and passes the official checker. Before submitting: add the video, and check that the assistant answers with a real model.**
+**Draft. Before submitting: add the video, and check that all four sample questions answer correctly with a real model, five times in a row.**
 
 ## Tagline
 
@@ -25,7 +25,7 @@ You can also load a **real case**: four blocks of a 1933 potato trial published 
 
 ## Why it needs agents and two sites
 
-- Ask in plain words: "I lost R03 and moved R07. What now?" Three agents record the event, run the calculation and explain the result. The page does the maths; the model never invents a number.
+- Ask in plain words: "I lost R03 and moved R07. What now?" Three agents record the event, run the calculation and explain the result. The page does the maths. The free demo checks each reply against the results: a figure that is not in them is replaced by the computed answer or flagged.
 - The Bench and the Registry are separate agentic websites with their own networks. Each can be called by other agent sites through read-only actions, with the visitor's consent. Any site can send its own two-level design to `propose_repairs`, or its own sealed plan to `audit_execution`.
 - The Bench also calls an independent community site, *Out of How Many?*, which estimates how often luck alone would produce a best result.
 

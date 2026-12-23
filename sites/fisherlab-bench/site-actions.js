@@ -46,7 +46,10 @@ export function registerActions(actions) {
         },
       },
     },
-    execute: (args) => assistantDesignResult(announce("loaded an example", args, App.page.loadPreset(args.presetId))),
+    execute: (args) => {
+      const result = announce("loaded an example", args, App.page.loadPreset(args.presetId));
+      return assistantDesignResult(result, result.ok ? App.page.store.analyze() : null);
+    },
   });
 
   actions.register({
