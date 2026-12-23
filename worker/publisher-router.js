@@ -808,10 +808,17 @@ export default {
     } catch (err) {
       const exhausted = isAllocationError(err);
       console.error(JSON.stringify({ event: exhausted ? "workers_ai_quota_exhausted" : "workers_ai_error", message: String(err?.message || err) }));
+      // If this turn's tools already computed something, show it rather than throw it away.
+      const computed = toolAnswers(normalizeMessages(body.messages)).at(-1);
       // Retrying cannot help before the daily reset, so say what does. Status stays 200 (challenge FAQ, 17 Dec).
-      if (exhausted) return softQuotaResponse(headers, stream);
+      if (exhausted && !computed) return softQuotaResponse(headers, stream);
+      const stopped = exhausted
+        ? "Today's free demo allowance ran out (it resets at 00:00 UTC)"
+        : "The site's free demo model stopped";
       const fallback = buildOpenAiPayload({
-        content: "The site's free demo model is momentarily busy. Please try again in a few seconds, or add your own Mozilla Otari key in AI model settings.",
+        content: computed
+          ? `${computed}\n\n${stopped} before writing a reply. This is the page's own result; later steps may not have run.`
+          : "The site's free demo model is momentarily busy. Please try again in a few seconds, or add your own Mozilla Otari key in AI model settings.",
         toolCalls: [],
         model: CF_MODEL,
         stream,

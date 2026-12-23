@@ -18,6 +18,17 @@ The official checker (unmodified `59efd7299d35`, Chrome 159, Ubuntu WSL2) tested
 - **Live security checks:** 16 PASS, 0 FAIL. Otari BYOK was not tested.
 - This record was added afterwards in a documentation-only Bench update with a different deployment ID.
 
+### Sample prompts with a real model: 23 December 2026, about 07:25 to 07:45 UTC
+
+Run by the author on the live `0903a30` sites, after the free allocation had reset. These are not checker results, and the samples are very small.
+
+| Sample prompt | What happened |
+|---|---|
+| I lost R03 and moved R07 | 1 try. Both events were recorded and the page's own result was shown, but the model failed before writing its reply ("momentarily busy"). |
+| Ask the Registry to audit it | No complete run. The author's connection was reset, either to the router or, once, to the Registry after the router had answered. |
+| Find the contaminated run | 2 tries. One named run R11 correctly; one answered without naming a run. |
+| Was my best result just luck? | 2 tries. One returned 34.16%; in one the partner tool failed to fetch. |
+
 ## Release 091fb9c: 2026-12-22 14:23 UTC / 22 December 21:23 WIB
 
 The official checker (unmodified `59efd7299d35`, Chrome 159, Ubuntu WSL2) tested the production HTTPS URLs. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**.

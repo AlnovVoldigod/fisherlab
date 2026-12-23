@@ -56,6 +56,6 @@ FisherLab does **not** claim D-optimal optimization always beats naive re-runs. 
 
 **Latest recorded release `0903a30`, 22 December 2026 14:43 UTC:** [Bench (bf73fcb8)](https://bf73fcb8.fisherlab-bench.pages.dev/) and [Registry (ff849602)](https://ff849602.fisherlab-registry.pages.dev/) both returned **P1-P6 PASS, exit 0** on the unmodified official checker `59efd7299d35` in Ubuntu WSL2.
 
-- P2 passed on the router's quota message, not on a model answer. Assistant replies from a real model have not been checked on this release.
+- P2 passed on the router's quota message, not on a model answer. Sample prompts were tried with a real model afterwards, with mixed results: see the evidence file.
 - Otari BYOK was not tested.
 - P3-P6 are scripted checker visits, not a human pilot. No human pilot has been run.

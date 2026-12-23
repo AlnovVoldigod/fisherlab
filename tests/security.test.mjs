@@ -831,12 +831,12 @@ test("Router answers: self-links are removed and an empty or number-free reply f
 
 test("Router quota: allocation errors say so with status 200, other errors stay retryable, and one shared ceiling covers all IPs", async () => {
   const { default: worker, resetRateLimitStateForTests: reset } = await import("../worker/publisher-router.js");
-  const ask = async (env) => {
+  const ask = async (env, messages = [{ role: "user", content: "hi" }]) => {
     reset();
     const res = await worker.fetch(new Request("https://router.test/v1/chat/completions", {
       method: "POST",
       headers: { Origin: "https://fisherlab-bench.pages.dev", "Content-Type": "application/json", "CF-Connecting-IP": "192.0.2.7" },
-      body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }),
+      body: JSON.stringify({ messages }),
     }), env);
     return [res.status, (await res.json()).choices[0].message.content];
   };
@@ -845,6 +845,18 @@ test("Router quota: allocation errors say so with status 200, other errors stay 
   assert.equal(quota[0], 200);
   assert.match(quota[1], /allowance is used up.*own Mozilla Otari/);
   assert.match((await ask(failing("upstream timeout")))[1], /momentarily busy/);
+  // A failure after a tool has answered keeps that answer instead of replacing it.
+  const midTurn = [
+    { role: "user", content: "what now?" },
+    { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "repair_analyst", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "c1", name: "repair_analyst", content: JSON.stringify({ cruse: 1, text: "Run R11 looks contaminated." }) },
+  ];
+  for (const [error, why] of [["upstream timeout", /model stopped before/], ["4006: daily free allocation", /allowance ran out/]]) {
+    const [status, text] = await ask(failing(error), midTurn);
+    assert.equal(status, 200);
+    assert.match(text, /^Run R11 looks contaminated\./);
+    assert.match(text, why);
+  }
   let calls = 0;
   const capped = await ask({ AI: { run: async () => { calls += 1; return { response: "x" }; } }, GLOBAL_RATE_LIMITER: { limit: async () => ({ success: false }) } });
   assert.match(capped[1], /allowance is used up/);
