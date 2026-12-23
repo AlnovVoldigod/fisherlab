@@ -309,7 +309,7 @@ export class RegistryPage {
     if (!host) return;
     const { protocols, registryVersion } = this.store.listProtocols();
     const verBadge = document.querySelector("#registry-version-badge");
-    if (verBadge) verBadge.textContent = `Ledger v${registryVersion} · ${protocols.length} locked protocols`;
+    if (verBadge) verBadge.textContent = `Ledger v${registryVersion}, ${protocols.length} locked protocols`;
 
     host.replaceChildren();
     for (const p of protocols) {
@@ -319,26 +319,20 @@ export class RegistryPage {
       card.dataset.protocolId = p.protocolId;
       card.setAttribute("aria-pressed", String(p.protocolId === this.selectedProtocolId));
 
-      const top = document.createElement("div");
-      top.className = "proto-top";
-      const idBadge = document.createElement("span");
-      idBadge.className = "mono-badge";
-      idBadge.textContent = p.protocolId;
-      const fam = document.createElement("span");
-      fam.className = "tag";
-      fam.textContent = `${p.designFamily} · ${p.plannedRunCount} runs`;
-      top.append(idBadge, fam);
-
-      const title = document.createElement("div");
+      const title = document.createElement("span");
       title.className = "proto-title";
       title.textContent = p.title;
+      const facts = document.createElement("span");
+      facts.textContent = `${p.designFamily}, ${p.plannedRunCount} runs`;
+      const idLine = document.createElement("span");
+      idLine.textContent = p.protocolId;
 
-      const hash = document.createElement("div");
+      const hash = document.createElement("span");
       hash.className = "proto-hash";
       hash.textContent = `SHA-256: ${p.commitmentSha256.slice(0, 12)}…${p.commitmentSha256.slice(-8)}`;
       hash.title = p.commitmentSha256;
 
-      card.append(top, title, hash);
+      card.append(title, facts, idLine, hash);
       card.addEventListener("click", () => this.selectProtocol(p.protocolId));
       host.append(card);
     }
@@ -358,11 +352,8 @@ export class RegistryPage {
     if (block2Hint) block2Hint.hidden = hasBlock2;
 
     header.replaceChildren();
-    const zoneTag = document.createElement("span");
-    zoneTag.className = "zone-tag zone-tag-public";
-    zoneTag.textContent = "Public · SHA-256 committed";
     const metaTitle = document.createElement("strong");
-    metaTitle.textContent = `${p.protocolId} — ${p.title}`;
+    metaTitle.textContent = `${p.title}, ${p.protocolId}`;
     const metaLine = document.createElement("div");
     metaLine.className = "meta-sub";
     metaLine.textContent = `Defining relation: ${p.definingRelation}`;
@@ -380,7 +371,7 @@ export class RegistryPage {
     copyNotice.setAttribute("role", "status");
     copyBtn.addEventListener("click", () => this.copyCommitment(p.commitmentSha256, hashText, copyNotice));
     hashRow.append(hashText, copyBtn, copyNotice);
-    header.append(zoneTag, metaTitle, metaLine, hashRow);
+    header.append(metaTitle, metaLine, hashRow);
 
     tbody.replaceChildren();
     for (const r of p.plannedRuns) {
@@ -392,21 +383,23 @@ export class RegistryPage {
 
       const tdId = document.createElement("th");
       tdId.scope = "row";
-      tdId.className = "mono";
-      tdId.textContent = r.runId;
+            tdId.textContent = r.runId;
 
-      const tdCode = document.createElement("td");
-      tdCode.className = "mono";
-      tdCode.textContent = p.factorCodes.map((c) => `${c}:${r.plannedLevels[c] > 0 ? "+" : ""}${r.plannedLevels[c]}`).join(" ");
+      const levels = p.factorCodes.map((c) => (r.plannedLevels[c] > 0 ? "+" : "−")).join(" ");
+      const spoken = p.factorCodes.map((c) => `${c}:${r.plannedLevels[c] > 0 ? "+" : ""}${r.plannedLevels[c]}`).join(" ");
+      const tdPlan = document.createElement("td");
+      tdPlan.className = "mono";
+      tdPlan.title = spoken;
+      tdPlan.textContent = `Block ${r.plannedBlock}  ${levels}`;
+      const tdReport = document.createElement("td");
+      tdReport.className = "mono reported";
+      tdReport.textContent = isDropped ? "Not reported" : `Block ${actualBlock}  ${levels}`;
 
-      const tdBlk = document.createElement("td");
-      tdBlk.textContent = `Block ${r.plannedBlock}` + (actualBlock !== r.plannedBlock ? ` -> Block ${actualBlock}` : "");
-
-      const tdDrop = document.createElement("td");
+      const tdAct = document.createElement("td");
       const dropBtn = document.createElement("button");
       dropBtn.type = "button";
       dropBtn.className = "mini-btn";
-      dropBtn.textContent = isDropped ? "Restore Run" : "Drop Run";
+      dropBtn.textContent = isDropped ? "Restore run" : "Drop run";
       dropBtn.dataset.runId = r.runId;
       dropBtn.dataset.runAction = "drop";
       dropBtn.setAttribute("aria-label", dropBtn.textContent + " " + r.runId);
@@ -417,14 +410,11 @@ export class RegistryPage {
         this.focusRunAction(r.runId, "drop");
         await this.runSelectedAudit();
       });
-      tdDrop.append(dropBtn);
-
-      const tdShift = document.createElement("td");
-      const shiftBtn = document.createElement("button");
+            const shiftBtn = document.createElement("button");
       shiftBtn.type = "button";
       shiftBtn.className = "mini-btn";
       shiftBtn.disabled = isDropped;
-      shiftBtn.textContent = actualBlock === r.plannedBlock ? "Shift Block" : "Reset Block";
+      shiftBtn.textContent = actualBlock === r.plannedBlock ? "Shift block" : "Reset block";
       shiftBtn.dataset.runId = r.runId;
       shiftBtn.dataset.runAction = "shift";
       shiftBtn.setAttribute("aria-label", shiftBtn.textContent + " for " + r.runId);
@@ -435,9 +425,9 @@ export class RegistryPage {
         this.focusRunAction(r.runId, "shift");
         await this.runSelectedAudit();
       });
-      tdShift.append(shiftBtn);
+      tdAct.append(dropBtn, shiftBtn);
 
-      tr.append(tdId, tdCode, tdBlk, tdDrop, tdShift);
+      tr.append(tdId, tdPlan, tdReport, tdAct);
       tbody.append(tr);
     }
   }
@@ -448,8 +438,9 @@ export class RegistryPage {
     if (!box || !report) return;
     box.replaceChildren();
     box.hidden = false;
-    box.classList.toggle("verdict-state-clean", report.verdict === "VERIFIED_COMPLETE");
-    box.classList.toggle("verdict-state-review", report.verdict !== "VERIFIED_COMPLETE");
+    const clean = report.verdict === "VERIFIED_COMPLETE" || report.verdict === "CONSISTENT_WITH_SUPPLIED_PLAN";
+    box.classList.toggle("verdict-state-clean", clean);
+    box.classList.toggle("verdict-state-review", !clean);
 
     if (destination === "#assistant-audit-output") {
       const heading = document.createElement("h3");
@@ -459,6 +450,14 @@ export class RegistryPage {
       separate.textContent = "This separate result does not change the simulation or its replication CSV above.";
       box.append(heading, separate);
     }
+
+    const headline = document.createElement("p");
+    headline.className = "verdict-headline";
+    headline.textContent = {
+      VERIFIED_COMPLETE: "The report matches the plan",
+      CONSISTENT_WITH_SUPPLIED_PLAN: "The report matches the supplied plan",
+      TAMPERED_PROTOCOL: "The plan itself was changed",
+    }[report.verdict] ?? (report.missingRuns ? "The report does not match the plan" : "Nothing was verified");
 
     const pillRow = document.createElement("div");
     pillRow.className = "verdict-row";
@@ -484,7 +483,7 @@ export class RegistryPage {
     summary.className = "verdict-summary";
     summary.textContent = report.summary ?? report.reason ?? "No audit details available.";
 
-    box.append(pillRow, summary);
+    box.append(headline, summary, pillRow);
 
     if (report.statisticalImpact) {
       const s = report.statisticalImpact;

@@ -11,60 +11,40 @@
   <meta property="og:url" content="https://fisherlab-registry.pages.dev/">
   <meta property="og:image" content="https://fisherlab-bench.pages.dev/og.png">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312253a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7h11l4 4v14H9zM13 17l3 3 5-6'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f4d3a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7h11l4 4v14H9zM13 17l3 3 5-6'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/registry-page.js"></script>
   <script type="module" src="site.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#ledger-heading">Skip to protocol selection</a>
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand-lockup">
-        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M8 7h13l3 3v15H8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m20 7v4h4M12 17l3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-        <div>
-          <div class="brand-name">FisherLab Protocol Registry</div>
-          <div class="brand-sub">Checks run sheets against the plan</div>
-        </div>
-      </div>
+  <div class="registry-head">
+    <header class="container topbar-inner">
+      <div class="brand-name">FisherLab Protocol Registry</div>
       <nav class="topbar-meta" aria-label="FisherLab sites">
-        <span id="registry-version-badge" class="mono-pill">Ledger v1</span>
-        <a id="bench-partner-link" class="nav-link" href="https://fisherlab-bench.pages.dev/">&larr; Back to Bench</a>
+        <span id="registry-version-badge" class="ledger-badge">Ledger v1</span>
+        <a id="bench-partner-link" class="nav-link" href="https://fisherlab-bench.pages.dev/">Back to Bench</a>
       </nav>
-    </div>
-  </header>
-
-  <main class="container main-grid">
-    <section class="hero-strip" aria-labelledby="registry-intro">
-      <div class="hero-copy">
-        <span class="eyebrow">DESIGN OF EXPERIMENTS / PROTOCOL REGISTRY</span>
-        <h1 id="registry-intro">Check the run sheet against the original plan.</h1>
+    </header>
+    <section class="container intro" aria-labelledby="registry-intro">
+      <h1 id="registry-intro">Check the run sheet against the original plan</h1>
+      <div>
         <p id="registry-policy">This second site compares a reported run sheet with the registered plan and finds missing, moved, off-target or unmeasured runs. It needs no measurements, factor names or AI model. Reports are self-declared: it checks consistency, not honesty.</p>
         <button type="button" id="btn-open-polymer-audit" class="primary-btn" aria-controls="audit-verdict-box">Open the Polymer protocol</button>
       </div>
-      <aside class="scenario-card" aria-labelledby="registry-check-heading">
-        <span class="scenario-label">TWO SEPARATE QUESTIONS</span>
-        <h2 id="registry-check-heading">The plan vs. the report</h2>
-        <ul>
-          <li><strong>Run compliance</strong> Was each planned run done, in its block, with its settings?</li>
-          <li><strong>Model rank</strong> Can the original model still estimate all its terms?</li>
-        </ul>
-      </aside>
     </section>
+  </div>
 
-    <div class="two-col">
-      <section class="panel" aria-labelledby="ledger-heading">
-        <div class="panel-head">
-          <h2 id="ledger-heading" tabindex="-1">Choose a protocol</h2>
-          <span class="hint">Select a locked plan for the audit or blinded CSV.</span>
-        </div>
+  <main>
+    <div class="container main-grid">
+      <section class="ledger" aria-labelledby="ledger-heading">
+        <h2 id="ledger-heading" tabindex="-1">Choose a protocol</h2>
         <div id="storage-notice" class="storage-notice" role="status" hidden>
           <p id="storage-notice-text"></p>
           <button type="button" id="btn-storage-discard" class="ghost-btn">Remove rejected data</button>
         </div>
         <div id="protocol-list" class="proto-list"></div>
-        <a class="workspace-jump" href="#auditor-heading">Go to the audit for this plan &darr;</a>
-
+        <a class="workspace-jump" href="#auditor-heading">Go to the audit for this plan</a>
         <details class="advanced-panel">
           <summary>Lock a coded plan in this browser</summary>
           <p class="hint">This record stays in this browser only; other sites cannot read it. To have the Bench check your own design, seal it there instead: the plan then travels with the request. Use anonymous terms.</p>
@@ -109,62 +89,61 @@
         </details>
       </section>
 
-      <section class="panel" aria-labelledby="auditor-heading">
-        <div class="panel-head">
-          <h2 id="auditor-heading" tabindex="-1">Audit the selected plan</h2>
-          <span class="hint">Simulations change only this view, not the locked plan.</span>
-        </div>
-
+      <section class="auditor" aria-labelledby="auditor-heading">
+        <h2 id="auditor-heading" tabindex="-1">Audit the selected plan</h2>
         <div id="selected-protocol-meta" class="selected-meta"></div>
+        <div id="audit-verdict-box" class="verdict-box" aria-live="polite">Checking the selected plan.</div>
 
         <div class="toolbar">
           <button type="button" id="btn-drop-r03" class="warn-btn">Drop R03</button>
           <button type="button" id="btn-drop-and-shift" class="warn-btn">Drop R03, move R07</button>
           <button type="button" id="btn-drop-block2" class="warn-btn" aria-describedby="registry-block2-hint">Drop all of Block 2</button>
-          <button type="button" id="btn-tamper-hash" class="ghost-btn">Change one character of the hash</button>
+          <button type="button" id="btn-tamper-hash" class="warn-btn">Change one character of the hash</button>
           <button type="button" id="btn-reset-audit" class="ghost-btn">Restore Intact</button>
         </div>
+        <p id="registry-block2-hint" class="hint" hidden>This protocol has no planned Block 2.</p>
+        <p class="hint">Simulations change only this view, not the locked plan.</p>
 
-        <p id="registry-block2-hint" class="meta-sub" hidden>This protocol has no planned Block 2.</p>
-        <div id="audit-verdict-box" class="verdict-box" aria-live="polite">Checking the selected plan.</div>
-
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Experimental run checklist">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Planned runs next to reported runs">
           <table class="data-table">
             <thead>
               <tr>
                 <th scope="col">Run</th>
-                <th scope="col">Coded Treatment</th>
-                <th scope="col">Block</th>
-                <th scope="col">Drop Test</th>
-                <th scope="col">Block Drift</th>
+                <th scope="col">Planned</th>
+                <th scope="col">Reported</th>
+                <th scope="col">Try a change</th>
               </tr>
             </thead>
             <tbody id="audit-run-rows"></tbody>
           </table>
         </div>
 
-        <hr class="divider">
-
         <div class="rep-row">
-          <h3>Replication run order</h3>
+          <div>
+            <h3>Replication run order</h3>
+            <p class="hint">The CSV contains a coded run order, not measurements.</p>
+          </div>
           <div class="rep-controls">
             <input id="rep-seed-input" type="text" value="independent-lab-b" aria-label="Replication seed">
             <button type="button" id="btn-gen-replication" class="secondary-btn">Generate Blinded CSV</button>
           </div>
         </div>
-        <p class="hint">The CSV contains a coded run order, not measurements.</p>
         <div id="replication-sheet-output" aria-live="polite"></div>
       </section>
     </div>
 
-    <section id="assistant" class="assistant panel" aria-labelledby="assistant-heading">
-      <h2 id="assistant-heading">Ask FisherLab Protocol Registry</h2>
-      <p>Query preregistered protocols, run missing-run audits, compare replication effect estimates, or lock a new anonymous protocol commitment.</p>
-      <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
-      <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
-      <div id="assistant-audit-output" class="verdict-box" aria-live="polite" hidden></div>
-      <p class="assistant-note"><strong>Which model answers?</strong> Without a key: Llama 3.3 70B, paid for by this site with a daily limit. With your own key: your provider, using <code>alibaba/qwen3.8-flash</code> unless you name another model. That is the name the settings panel shows.</p>
-      <div id="agent-app">
+    <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+    <div class="container assistant-grid">
+      <div class="assistant-side">
+        <h2 id="assistant-heading">Ask FisherLab Protocol Registry</h2>
+        <p class="assistant-lead">Query preregistered protocols, run missing-run audits, compare replication effect estimates, or lock a new anonymous protocol commitment.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p class="assistant-note"><strong>Which model answers?</strong> Without a key: Llama 3.3 70B, paid for by this site with a daily limit. With your own key: your provider, using <code>alibaba/qwen3.8-flash</code> unless you name another model. That is the name the settings panel shows.</p>
+      </div>
+      <div class="assistant-main">
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="assistant-audit-output" class="verdict-box" aria-live="polite" hidden></div>
+        <div id="agent-app">
         <div data-ns-slot="header"></div>
         <div class="assistant-panels">
           <div data-ns-slot="chat"></div>
@@ -172,6 +151,8 @@
         </div>
         <div data-ns-slot="settings"></div>
       </div>
+      </div>
+    </div>
     </section>
   </main>
 </body>

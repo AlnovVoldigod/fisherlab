@@ -6,6 +6,7 @@ import { auditApprovalFor, isCurrentAuditApproval, blindedCsv, numberFieldValue,
 import { MAX_BACKUP_BYTES, readWorkspaceBackup, serializeWorkspace } from "./workspace-backup.js";
 import { PRESET_CATALOG } from "./bench-presets.js";
 import { diagnosisAnswer, intervalText, repairLabel } from "./plain-language.js";
+import { explainRank, intervalFigure, renderCube } from "./design-view.js";
 import { ActionBridgeClient } from "../runtime/action-transport.js";
 
 class BenchPage {
@@ -531,6 +532,8 @@ class BenchPage {
           out.className = "bridge-result bridge-alert";
           out.textContent = "This plan has no protocol ID yet, so nothing was sent. Seal it under your own ID in \"Seal your own plan\", then check again.";
         }
+        const sealDrawer = document.querySelector("#seal-drawer");
+        if (sealDrawer) sealDrawer.open = true;
         return;
       }
       const regHost = new URL(target).host;
@@ -730,6 +733,15 @@ class BenchPage {
         : "Edit a run, try a simulation, or compare the repair options.");
     this.renderKpiStrip(diag);
     this.renderDecisionBanner(diag);
+    renderCube(document.querySelector("#run-cube"), document.querySelector("#run-cube-caption"),
+      this.store.runs, this.store.plan.factorCodes);
+    // Point at the next step: lose a block on an intact sheet, compare repairs on a damaged one.
+    block2Button?.classList.toggle("is-next", canLoseBlock2 && !diag.needsRepair);
+    const compareButton = document.querySelector("#btn-toggle-view");
+    if (compareButton) {
+      const repairPlanned = this.store.runs.some((r) => r.origin === "repair" && r.status !== "spoiled" && r.status !== "dropped");
+      compareButton.className = diag.needsRepair && !repairPlanned && this.store.viewMode === "run_sheet" ? "primary-btn" : "ghost-btn";
+    }
     this.renderWorkspaceMode(diag, keepRunInputs);
     this.renderAliasHeatmap(diag.current);
     this.renderAnalysisPanel(analysis);
@@ -772,20 +784,27 @@ class BenchPage {
   renderPresetBar() {
     const bar = document.querySelector("#preset-bar");
     if (!bar) return;
-    bar.replaceChildren();
-    for (const p of Object.values(PRESET_CATALOG)) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `preset-pill${p.id === this.store.presetId ? " active" : ""}`;
-      btn.textContent = p.label;
-      btn.setAttribute("aria-pressed", String(p.id === this.store.presetId));
-      btn.addEventListener("click", () => {
-        this.store.loadPreset(p.id);
+    let picker = bar.querySelector("select");
+    if (!picker) {
+      const label = document.createElement("label");
+      label.textContent = "Experiment";
+      picker = document.createElement("select");
+      picker.setAttribute("aria-describedby", "preset-hint");
+      picker.addEventListener("change", () => {
+        this.store.loadPreset(picker.value);
         this.render();
-        bar.querySelector(".preset-pill.active")?.focus({ preventScroll: true });
       });
-      bar.append(btn);
+      label.append(picker);
+      bar.replaceChildren(label);
     }
+    const choices = Object.values(PRESET_CATALOG).map((p) => new Option(p.label, p.id));
+    if (!Object.hasOwn(PRESET_CATALOG, this.store.presetId)) {
+      const own = new Option(this.store.label || "Your own design", this.store.presetId);
+      own.disabled = true;
+      choices.push(own);
+    }
+    picker.replaceChildren(...choices);
+    picker.value = this.store.presetId;
 
     const source = document.querySelector("#preset-source");
     if (source) {
@@ -808,7 +827,7 @@ class BenchPage {
       toggleBtn.setAttribute("aria-expanded", String(this.store.viewMode === "repair_comparison"));
       toggleBtn.textContent = this.store.viewMode === "run_sheet"
         ? "Compare repairs"
-        : "Back to the run sheet";
+        : "Hide repairs";
     }
   }
 
@@ -829,16 +848,16 @@ class BenchPage {
     const lost = !cur.fullRank;
     const sevClass = diag.severity === "intact" ? "ok" : (diag.severity === "degraded" ? "warn" : "bad");
     const projected = diag.measuredCount < diag.usableCount;
-    set("#kpi-rank", `${cur.rank} of ${cur.requiredRank}`, lost ? "bad" : "ok");
-    note("#kpi-rank-note", lost ? "Some effects can no longer be told apart" : "Every term in the original model");
+    set("#kpi-rank", lost ? `You can still estimate ${cur.rank} of ${cur.requiredRank} effects` : `You can estimate all ${cur.requiredRank} effects`, lost ? "bad" : "");
+    note("#kpi-rank-note", explainRank(diag, this.store.runs, this.store.plan.factorCodes));
     set("#kpi-deff", p.informationKept === null ? "Not defined" : `${p.informationKept}%`, p.informationKept === null ? "bad" : (p.informationKept >= 99.5 ? "ok" : "warn"));
     note("#kpi-deff-note", lost ? "Restore the lost terms first"
       : `D-efficiency per run ${cur.dEfficiency}%${projected ? ". Counts planned rows not measured yet" : ""}`);
     const wide = p.ciWidthVsPlan;
-    const widthText = lost ? "Unlimited" : (wide === null ? "No spare runs" : (Math.abs(wide - 1) < 0.005 ? "Same" : `${wide}×`));
+    const widthText = lost ? "Unlimited" : (wide === null ? "No spare runs" : (Math.abs(wide - 1) < 0.005 ? "Same as planned" : `${wide}× as wide`));
     set("#kpi-corr", widthText, lost || (wide !== null && wide > 1.5) ? "bad" : (wide !== null && wide > 1.005 ? "warn" : "ok"));
     note("#kpi-corr-note", lost ? "No interval exists for lost terms"
-      : (wide === null ? "Too few runs to estimate noise" : `Width of 95% intervals. Max VIF ${cur.maxVif ?? "∞"}, ${p.residualDf} spare run${p.residualDf === 1 ? "" : "s"}`));
+      : (wide === null ? "Too few runs to estimate noise" : `Max VIF ${cur.maxVif ?? "∞"}, ${p.residualDf} spare run${p.residualDf === 1 ? "" : "s"}`));
     const statusText = { intact: "Intact", degraded: "Weakened", confounded: "Effects entangled", rank_deficient: "Effects lost" };
     set("#kpi-status", statusText[diag.severity] ?? diag.severity, sevClass);
     note("#kpi-status-note", `${diag.usableCount} of ${diag.plannedCount} planned runs usable, ${diag.measuredCount} measured`
@@ -855,7 +874,7 @@ class BenchPage {
         ? ` | Sealed ID: ${this.store.lockedEnvelope.protocolId}`
         : (this.store.linkedProtocolId ? ` | Registry ID: ${this.store.linkedProtocolId}` : " | Registry ID: UNREGISTERED (custom/unsealed)");
       const blkText = this.store.plan.blockGenerator ? ` | ${this.store.plan.blockGenerator}` : "";
-      relEl.textContent = `Defining Relation: ${this.store.plan.definingRelation}`
+      relEl.textContent = `Defining relation: ${this.store.plan.definingRelation}`
         + (this.store.plan.resolution ? ` | Resolution ${this.store.plan.resolution}` : " | Full Factorial (No main/2FI aliasing)")
         + blkText
         + regText;
@@ -880,9 +899,6 @@ class BenchPage {
     banner.hidden = false;
     banner.classList.toggle("damage-rank-lost", !diag.current.fullRank);
 
-    const title = document.createElement("p");
-    title.className = "decision-headline";
-    title.textContent = diag.current.rank + " of " + diag.current.requiredRank + " terms in the original model can still be estimated.";
     const status = document.createElement("p");
     const runsLost = diag.spoiledRunIds.length;
     const runList = diag.spoiledRunIds.length > 6
@@ -896,7 +912,7 @@ class BenchPage {
     else if (!diag.current.fullRank) changes.push("Compare repairs before interpreting results.");
     else if (diag.severity === "confounded") changes.push("Interpret effects carefully; some terms are now entangled.");
     status.textContent = changes.join(" ");
-    banner.append(title, status);
+    banner.append(status);
 
     const technical = document.createElement("details");
     technical.open = detailsWasOpen;
@@ -926,13 +942,12 @@ class BenchPage {
     if (!sheetPanel || !comparePanel) return;
 
     const isCompare = this.store.viewMode === "repair_comparison";
-    sheetPanel.hidden = isCompare;
     comparePanel.hidden = !isCompare;
 
+    // The run sheet stays in view, so a repair can be read against the runs it replaces.
+    if (!keepRunInputs) this.renderRunSheet(diag);
     if (isCompare) {
       this.renderRepairComparison(this.store.lastRepairProposal ?? this.store.proposeRepairs());
-    } else if (!keepRunInputs) {
-      this.renderRunSheet(diag);
     }
   }
 
@@ -944,7 +959,7 @@ class BenchPage {
     const codes = this.store.plan.factorCodes;
     thead.replaceChildren();
     const hr = document.createElement("tr");
-    for (const h of ["Run", "Blind", "Block", ...codes, this.store.responseLabel, "Status", "Quick Action"]) {
+    for (const h of ["Run", "Blind code", "Block", ...codes, this.store.responseLabel, "Status", "Change"]) {
       const th = document.createElement("th");
       th.scope = "col";
       th.textContent = h;
@@ -1059,8 +1074,8 @@ class BenchPage {
       actBtn.className = "mini-btn";
       actBtn.dataset.runStatus = r.runId;
       const isBad = r.status === "spoiled" || r.status === "dropped";
-      actBtn.textContent = isBad ? "Restore" : "Spoil Run";
-      actBtn.setAttribute("aria-label", (isBad ? "Restore " : "Spoil Run ") + r.runId);
+      actBtn.textContent = isBad ? "Restore" : "Spoil";
+      actBtn.setAttribute("aria-label", (isBad ? "Restore " : "Spoil ") + r.runId);
       actBtn.addEventListener("click", () => {
         const current = this.store.runs.find((row) => row.runId === r.runId);
         this.store.markRunEvent({
@@ -1075,6 +1090,99 @@ class BenchPage {
       tr.append(tdY, tdSt, tdAct);
       tbody.append(tr);
     }
+  }
+
+  /** One row per repair, with its 95% interval drawn next to the planned one. */
+  buildRepairTable(strategies, minimum, someNeedMore) {
+    const table = document.createElement("table");
+    table.className = "repair-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const text of ["Repair", "Extra runs", "Information kept", "95% interval, under the planned one", "Spare runs for noise", "Decision"]) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = text;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = document.createElement("tbody");
+
+    for (const strategy of strategies) {
+      const p = strategy.precision;
+      const row = document.createElement("tr");
+      const span = (text, className) => {
+        const el = document.createElement("span");
+        el.className = className;
+        el.textContent = text;
+        return el;
+      };
+      const cell = (...children) => {
+        const td = document.createElement("td");
+        td.append(...children);
+        return td;
+      };
+      const tags = [];
+      if (strategy.recommended) tags.push("Suggested");
+      if (strategy.restoresFullRank && someNeedMore && strategy.runsToAdd === minimum) tags.push("Fewest runs");
+      if (!strategy.restoresFullRank) tags.push("Does not bring the lost effects back");
+
+      const name = document.createElement("th");
+      name.scope = "row";
+      const note = document.createElement("p");
+      note.className = "hint";
+      note.textContent = strategy.id === "exact_rerun"
+        ? "Find the cause first. If those settings caused the failure, repeating them can fail again."
+        : (strategy.id === "d_optimal_rescue" ? "Best of a limited search, not a proven optimum." : "Repeats existing runs with one factor reversed.");
+      name.append(span(repairLabel(strategy), "repair-name"),
+        span(tags.join(", ") || "Alternative", strategy.restoresFullRank ? "option-label" : "option-label bad"), note);
+      if (strategy.targetAliasWorsened) {
+        const alias = document.createElement("p");
+        alias.className = "hint foldover-note";
+        alias.textContent = "Trade-off: projected " + strategy.targetFactor + " ↔ " + strategy.targetAliasWorsened.term
+          + " alias magnitude increases from " + strategy.targetAliasWorsened.before + " to " + strategy.targetAliasWorsened.after + ".";
+        name.append(alias);
+      }
+
+      const apply = document.createElement("button");
+      apply.type = "button";
+      apply.className = strategy.recommended ? "primary-btn" : "ghost-btn";
+      apply.disabled = !strategy.restoresFullRank;
+      apply.textContent = strategy.restoresFullRank
+        ? "Add to run sheet"
+        : "Not usable here";
+      apply.setAttribute("aria-label", strategy.restoresFullRank
+        ? "Add to run sheet: " + repairLabel(strategy) + ", " + strategy.runsToAdd + " runs"
+        : repairLabel(strategy) + " does not bring the lost effects back");
+      apply.addEventListener("click", () => {
+        const result = this.store.applyRepair({ strategyId: strategy.id });
+        this.render();
+        this.showWorkspaceFeedback(result.ok
+          ? result.runsAdded + " planned runs added. Record their outcomes before treating them as measured. Undo is available."
+          : result.reason);
+        this.moveWorkspaceFocus();
+      });
+
+      const full = strategy.restoresFullRank;
+      const ratio = full && Number.isFinite(p?.ciWidthVsPlan) ? p.ciWidthVsPlan : null;
+      const interval = cell();
+      if (ratio !== null) interval.append(intervalFigure(ratio));
+      interval.append(span(full ? intervalText(p) : "No interval for the lost effects", !full || ratio > 1.5 ? "interval-text bad" : "interval-text"));
+      row.append(
+        name,
+        cell(span(`+${strategy.runsToAdd}`, "repair-figure")),
+        cell(span(!full ? "None" : (p?.informationKept == null ? "Not comparable" : `${p.informationKept}%`), "repair-figure")),
+        interval,
+        cell(span(!full ? "None" : String(p?.residualDf ?? "Not comparable"), full && p?.residualDf >= 2 ? "repair-figure" : "repair-figure bad")),
+        cell(apply),
+      );
+      // Narrow screens stack the cells; these labels stand in for the column heads there.
+      ["Extra runs", "Information kept", "95% interval", "Spare runs for noise"].forEach((text, i) => {
+        row.children[i + 1].dataset.label = text;
+      });
+      tbody.append(row);
+    }
+    table.append(thead, tbody);
+    return table;
   }
 
   renderRepairComparison(proposal) {
@@ -1127,78 +1235,11 @@ class BenchPage {
       const viable = orderedStrategies.filter((s) => s.restoresFullRank);
       const minimum = Math.min(...viable.map((s) => s.runsToAdd));
       const fewest = viable.filter((s) => s.runsToAdd === minimum);
-      if (!orderedStrategies.length) {
-        const fallback = document.createElement("p");
-        fallback.className = "hint";
-        fallback.textContent = "No rescue schedule is available for this design and block selection.";
-        summary.append(fallback);
-      }
-      for (const strategy of orderedStrategies) {
-        const card = document.createElement("article");
-        card.className = "repair-option";
-        const label = document.createElement("p");
-        label.className = "option-label";
-        const tags = [];
-        const p = strategy.precision;
-        if (strategy.recommended) tags.push("Suggested");
-        if (strategy.restoresFullRank && fewest.length < viable.length && strategy.runsToAdd === minimum) tags.push("Fewest runs");
-        if (!strategy.restoresFullRank) tags.push("Does not bring the lost effects back");
-        label.textContent = tags.join(" · ") || "Alternative";
-        card.classList.toggle("is-recommended", Boolean(strategy.recommended));
-        const heading = document.createElement("h4");
-        heading.textContent = repairLabel(strategy);
-        const metric = document.createElement("p");
-        metric.className = "option-metric";
-        metric.textContent = `+${strategy.runsToAdd} run${strategy.runsToAdd === 1 ? "" : "s"}`;
-        const facts = document.createElement("dl");
-        facts.className = "option-facts";
-        const addFact = (name, value, tone = "") => {
-          const dt = document.createElement("dt");
-          dt.textContent = name;
-          const dd = document.createElement("dd");
-          dd.textContent = value;
-          if (tone) dd.className = tone;
-          facts.append(dt, dd);
-        };
-        if (strategy.restoresFullRank) {
-          addFact("Information kept", p?.informationKept == null ? "Not comparable" : `${p.informationKept}%`);
-          addFact("95% intervals", intervalText(p), p?.ciWidthVsPlan > 1.5 ? "bad" : "");
-          addFact("Spare runs for noise", String(p?.residualDf ?? "Not comparable"), p?.residualDf < 2 ? "bad" : "");
-          addFact("D-efficiency per run", `${strategy.dEfficiencyAfter}%`);
-        }
-        const note = document.createElement("p");
-        note.className = "hint";
-        note.textContent = strategy.id === "exact_rerun"
-          ? "Find the cause first. If those settings caused the failure, repeating them can fail again."
-          : (strategy.id === "d_optimal_rescue" ? "Best of a limited search, not a proven optimum." : "Repeats existing runs with one factor reversed.");
-        const apply = document.createElement("button");
-        apply.type = "button";
-        apply.className = strategy.recommended ? "primary-btn" : "ghost-btn";
-        apply.disabled = !strategy.restoresFullRank;
-        apply.textContent = strategy.restoresFullRank
-          ? "Add to run sheet"
-          : "Not usable here";
-        apply.setAttribute("aria-label", strategy.restoresFullRank
-          ? "Add to run sheet: " + repairLabel(strategy) + ", " + strategy.runsToAdd + " runs"
-          : repairLabel(strategy) + " does not bring the lost effects back");
-        apply.addEventListener("click", () => {
-          const result = this.store.applyRepair({ strategyId: strategy.id });
-          this.render();
-          this.showWorkspaceFeedback(result.ok
-            ? result.runsAdded + " planned runs added. Record their outcomes before treating them as measured. Undo is available."
-            : result.reason);
-          this.moveWorkspaceFocus();
-        });
-        card.append(label, heading, metric, facts, note, apply);
-        if (strategy.targetAliasWorsened) {
-          const alias = document.createElement("p");
-          alias.className = "hint foldover-note";
-          alias.textContent = "Trade-off: projected " + strategy.targetFactor + " ↔ " + strategy.targetAliasWorsened.term
-            + " alias magnitude increases from " + strategy.targetAliasWorsened.before + " to " + strategy.targetAliasWorsened.after + ".";
-          card.insertBefore(alias, apply);
-        }
-        summary.append(card);
-      }
+      const fallback = document.createElement("p");
+      fallback.className = "hint";
+      fallback.textContent = "No rescue schedule is available for this design and block selection.";
+      if (!orderedStrategies.length) summary.append(fallback);
+      else summary.append(this.buildRepairTable(orderedStrategies, minimum, fewest.length < viable.length));
     }
 
     const container = document.querySelector("#repair-compare-grid");
@@ -1317,7 +1358,7 @@ class BenchPage {
       rl.setAttribute("text-anchor", "end");
       rl.setAttribute("font-size", "11");
       rl.setAttribute("font-family", "ui-monospace, monospace");
-      rl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#b91c1c" : "#141923");
+      rl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#a2360a" : "#17231e");
       rl.textContent = shortLabel(terms[i]);
       svg.append(rl);
 
@@ -1326,7 +1367,7 @@ class BenchPage {
       cl.setAttribute("text-anchor", "middle");
       cl.setAttribute("font-size", "11");
       cl.setAttribute("font-family", "ui-monospace, monospace");
-      cl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#b91c1c" : "#141923");
+      cl.setAttribute("fill", aliasInfo.unestimableTerms.includes(terms[i]) ? "#a2360a" : "#17231e");
       const parts = shortLabel(terms[i]).split(" ");
       parts.forEach((part, k) => {
         const line = document.createElementNS(ns, "tspan");
@@ -1346,20 +1387,20 @@ class BenchPage {
         rect.setAttribute("height", String(cellSize - 2));
         rect.setAttribute("rx", "4");
 
-        let fill = "#ecfdf5";
-        let txtColor = "#065f46";
+        let fill = "#e6ece3";
+        let txtColor = "#0f4d3a";
         if (i === j) {
-          fill = aliasInfo.unestimableTerms.includes(terms[i]) ? "#fee2e2" : "#e2e8f0";
-          txtColor = aliasInfo.unestimableTerms.includes(terms[i]) ? "#991b1b" : "#334155";
+          fill = aliasInfo.unestimableTerms.includes(terms[i]) ? "#fbdccb" : "#d5ddd6";
+          txtColor = aliasInfo.unestimableTerms.includes(terms[i]) ? "#8f2e07" : "#3c4b44";
         } else if (val >= 0.45) {
-          fill = "#dc2626";
+          fill = "#a2360a";
           txtColor = "#ffffff";
         } else if (val >= 0.15) {
-          fill = "#f59e0b";
-          txtColor = "#141923";
+          fill = "#f0a27c";
+          txtColor = "#17231e";
         } else if (val > 0.01) {
-          fill = "#fef3c7";
-          txtColor = "#92400e";
+          fill = "#fbede5";
+          txtColor = "#8f2e07";
         }
         rect.setAttribute("fill", fill);
         svg.append(rect);
@@ -1642,28 +1683,28 @@ class BenchPage {
     leg1.setAttribute("x", String(padL));
     leg1.setAttribute("y", "16");
     leg1.setAttribute("font-size", "11");
-    leg1.setAttribute("fill", "#1d4ed8");
+    leg1.setAttribute("fill", "#0f4d3a");
     leg1.setAttribute("font-weight", "600");
     leg1.textContent = "■ Original Lab";
     const leg2 = document.createElementNS(ns, "text");
     leg2.setAttribute("x", String(padL + 115));
     leg2.setAttribute("y", "16");
     leg2.setAttribute("font-size", "11");
-    leg2.setAttribute("fill", "#047857");
+    leg2.setAttribute("fill", "#47785f");
     leg2.setAttribute("font-weight", "600");
     leg2.textContent = "■ Lab B (Consistent)";
     const leg3 = document.createElementNS(ns, "text");
     leg3.setAttribute("x", String(padL + 255));
     leg3.setAttribute("y", "16");
     leg3.setAttribute("font-size", "11");
-    leg3.setAttribute("fill", "#b91c1c");
+    leg3.setAttribute("fill", "#a2360a");
     leg3.setAttribute("font-weight", "600");
     leg3.textContent = "■ Sign Reversal";
     const leg4 = document.createElementNS(ns, "text");
     leg4.setAttribute("x", String(padL));
     leg4.setAttribute("y", "33");
     leg4.setAttribute("font-size", "11");
-    leg4.setAttribute("fill", "#526071");
+    leg4.setAttribute("fill", "#52615a");
     leg4.textContent = "Lab B: direction inconclusive (gray)";
     svg.append(leg1, leg2, leg3, leg4);
 
@@ -1673,7 +1714,7 @@ class BenchPage {
     axis.setAttribute("x2", String(zeroX));
     axis.setAttribute("y1", String(padT - 4));
     axis.setAttribute("y2", String(height - 14));
-    axis.setAttribute("stroke", "#94a3b8");
+    axis.setAttribute("stroke", "#87958d");
     axis.setAttribute("stroke-dasharray", "3 3");
     svg.append(axis);
 
@@ -1685,7 +1726,7 @@ class BenchPage {
       lbl.setAttribute("text-anchor", "end");
       lbl.setAttribute("font-size", "12");
       lbl.setAttribute("font-family", "ui-monospace, monospace");
-      lbl.setAttribute("fill", "#141923");
+      lbl.setAttribute("fill", "#17231e");
       lbl.textContent = r.term;
       svg.append(lbl);
 
@@ -1697,7 +1738,7 @@ class BenchPage {
       origRect.setAttribute("width", String(r.originalEffect === 0 ? 0 : Math.max(2, Math.abs(ox - zeroX))));
       origRect.setAttribute("height", "10");
       origRect.setAttribute("rx", "2");
-      origRect.setAttribute("fill", "#1d4ed8");
+      origRect.setAttribute("fill", "#0f4d3a");
       svg.append(origRect);
 
       // Replication bar
@@ -1708,7 +1749,7 @@ class BenchPage {
       repRect.setAttribute("width", String(r.replicationEffect === 0 ? 0 : Math.max(2, Math.abs(rx - zeroX))));
       repRect.setAttribute("height", "10");
       repRect.setAttribute("rx", "2");
-      repRect.setAttribute("fill", r.sameSign === null ? "#64748b" : (r.sameSign ? "#047857" : "#b91c1c"));
+      repRect.setAttribute("fill", r.sameSign === null ? "#87958d" : (r.sameSign ? "#47785f" : "#a2360a"));
       svg.append(repRect);
     });
     plotHost.append(svg);
@@ -1745,6 +1786,18 @@ class BenchPage {
     }
 
     const boundary = this.store.buildAnonymousAuditSummary();
+    const rowList = document.querySelector("#outbound-rows");
+    if (rowList) {
+      const planned = new Map(this.store.runs.map((r) => [r.runId, Number(r.plannedBlock)]));
+      rowList.hidden = !boundary.isRegistered;
+      rowList.replaceChildren(...this.store.buildRunReport().map((r) => {
+        const item = document.createElement("li");
+        const off = r.status === "spoiled" || r.status === "dropped" || planned.get(r.runId) !== r.block;
+        if (off) item.className = "is-off";
+        item.textContent = `${r.runId}  B${r.block}  ${r.levels.map((v) => (v === 1 ? "+" : (v === -1 ? "−" : String(v)))).join(" ")}  ${r.status}`;
+        return item;
+      }));
+    }
     preview.textContent = (boundary.isRegistered
       ? `${this.store.runs.length} rows: run ID, block, coded settings, status\nSHA-256 of the plan${boundary.planSource === "supplied" ? " and the sealed plan itself" : ""}\nSummary: ${boundary.requestPreview}`
       : "Nothing can be sent yet: this plan has no protocol ID. Seal it first.")
