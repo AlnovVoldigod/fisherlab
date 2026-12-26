@@ -659,6 +659,32 @@ export function trimRepeatedState(messages) {
   });
 }
 
+const REPAIR_RESULT_TOOLS = new Set(["website_mark_run_event", "website_propose_repairs"]);
+
+// Each marked run returns repair figures for the run sheet at that moment. Once a later step in the same turn
+// has changed the sheet (higher benchVersion), those figures are out of date, and small models quote them anyway.
+// The step itself stays in the conversation; only its outdated figures are removed.
+export function dropStaleRepairFigures(messages) {
+  const read = (m) => {
+    if (m.role !== "tool" || !m.name?.startsWith("website_")) return null;
+    try { return JSON.parse(m.content); } catch { return null; }
+  };
+  let latest = 0;
+  return messages.map((m) => ({ m, data: read(m) })).reverse().map(({ m, data }) => {
+    if (m.role === "user") latest = 0;
+    const result = data?.result;
+    const version = result?.ok === true && Number.isInteger(result.benchVersion) ? result.benchVersion : null;
+    if (version === null) return m;
+    if (version >= latest) { latest = version; return m; }
+    if (!REPAIR_RESULT_TOOLS.has(m.name)) return m;
+    return { ...m, content: JSON.stringify({
+      status: data.status,
+      note: "This step was done. A later step changed the run sheet again, so its figures were removed. Use the latest result.",
+      result: { ok: true, ...(result.updatedRun ? { updatedRun: result.updatedRun } : {}), benchVersion: version },
+    }) };
+  }).reverse();
+}
+
 function softQuotaResponse(headers, stream) {
   const soft = buildOpenAiPayload({
     content: "Today's free demo allowance is used up; it resets at 00:00 UTC. To keep chatting now, add your own Mozilla Otari or other provider key in AI model settings. Everything on the page itself works without a key.",
@@ -768,7 +794,7 @@ export default {
     }
 
     try {
-      const normalized = trimRepeatedState(normalizeMessages(body.messages));
+      const normalized = dropStaleRepairFigures(trimRepeatedState(normalizeMessages(body.messages)));
       const maxTokens = Math.max(1, Math.min(Number(body.max_tokens || MAX_TOKENS) || MAX_TOKENS, MAX_TOKENS));
       const lastMessage = normalized[normalized.length - 1];
       const SINGLE_CALL_PARTNERS = new Set(["protocol_registry", "trial_desk"]);

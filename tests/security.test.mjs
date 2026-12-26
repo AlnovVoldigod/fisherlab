@@ -904,6 +904,42 @@ test("Router state trim: a bench-state read after repair_analyst cannot bury its
   assert.deepEqual(trimRepeatedState(failed), failed);
 });
 
+test("Router stale figures: repair figures from before a later run-sheet change never reach the model or its answer", async () => {
+  const { default: worker, dropStaleRepairFigures, resetRateLimitStateForTests: reset } = await import("../worker/publisher-router.js");
+  const { BenchStore } = await import("../sites/fisherlab-bench/js/bench-store.js");
+  const { assistantMarkResult } = await import("../sites/fisherlab-bench/js/plain-language.js");
+  const store = new BenchStore();
+  const mark = (args) => ({ role: "tool", tool_call_id: args.runId, name: "website_mark_run_event", content: JSON.stringify({
+    action: "https://fisherlab-bench.pages.dev/fisherlab_bench#mark_run_event", status: "succeeded",
+    result: assistantMarkResult(store.markRunEvent(args), store.proposeRepairs()),
+  }) });
+  const user = { role: "user", content: "Mark R03 as spoiled, move R07 to block 1, which repair?" };
+  const first = mark({ runId: "R03", status: "spoiled" });
+  const second = mark({ runId: "R07", block: 1 });
+  assert.match(first.content, /1\.04/);
+  assert.match(second.content, /1\.15/);
+
+  const out = dropStaleRepairFigures([user, first, second]);
+  assert.doesNotMatch(out[1].content, /1\.04|repairs|diagnosis|answer/);
+  assert.deepEqual(JSON.parse(out[1].content).result.updatedRun, JSON.parse(first.content).result.updatedRun);
+  assert.deepEqual([out[0], out[2]], [user, second]);
+  // A single step, a new question, and a later step that failed leave earlier results alone.
+  const failed = { ...second, content: JSON.stringify({ status: "failed", result: { ok: false, benchVersion: 99 } }) };
+  for (const same of [[user, first], [user, first, user, second], [user, first, failed]]) assert.deepEqual(dropStaleRepairFigures(same), same);
+
+  // End to end: the model never sees the old figure, and if it still says it, the computed sentence is sent.
+  reset();
+  let seen = "";
+  const res = await worker.fetch(new Request("https://router.test/v1/chat/completions", {
+    method: "POST", headers: { Origin: "https://fisherlab-bench.pages.dev", "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: [user, first, second] }),
+  }), { AI: { run: async (_model, input) => { seen += JSON.stringify(input); return { response: "94.4%, with 95% intervals 1.04\u00d7 as wide as planned." }; } } });
+  const reply = (await res.json()).choices[0].message.content;
+  assert.doesNotMatch(seen, /1\.04/);
+  assert.match(seen, /1\.15/);
+  assert.equal(reply, JSON.parse(second.content).result.answer);
+});
+
 test("Router figures: invented values and run IDs are replaced by the computed sentence, in text and in widgets", async () => {
   const { default: worker, unsupportedFigures, resetRateLimitStateForTests: reset } = await import("../worker/publisher-router.js");
   const answer = "Run sheet: lost R03; moved R07. Suggested repair: 1 extra run: 94.4% of the planned information, 95% intervals 1.15\u00d7 as wide as planned.";
