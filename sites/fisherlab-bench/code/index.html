@@ -50,7 +50,7 @@
       <h1 id="judge-title">Four runs lost. What can the experiment still tell you?</h1>
       <p>FisherLab keeps the preregistered model fixed when runs go missing. Compare a recovery plan before spending another print run, then check the missing runs on a second site without sending factor names or outcomes.</p>
       <p>Official Stage 1 results below belong only to the builds they name.</p>
-      <p><a href="#stage1-0903a30">Official Stage 1 results for the current release, 0903a30</a></p>
+      <p><a href="#stage1-19d976e">Official Stage 1 results for the current release, 19d976e</a></p>
       <ol class="judge-steps">
         <li>Open the <a href="../?preset=polymer_res4">3D-print example in Bench</a> and click <strong>Lose all of Block 2</strong>. Six estimable terms become <strong>3 of 6</strong>.</li>
         <li>Click <strong>Compare repairs</strong>. <strong>+3 runs</strong> brings all six back but keeps 79.4% of the planned information, with 95% intervals <strong>3.62 times</strong> as wide as planned. <strong>+4 runs</strong> restores the plan. The per-run D-efficiency of 90.71% hides that difference.</li>
@@ -59,8 +59,23 @@
       <p><a href="./files/JUDGE_HANDOFF.md">Full judge instructions and evidence notes</a> · <a href="./files/PILOT_PROTOCOL.md">Spreadsheet pilot protocol</a>. The repro ZIP includes the input CSVs and scorecard template. No pilot result has been measured.</p>
     </section>
 
+    <section class="panel judge-evidence" aria-labelledby="stage1-19d976e">
+      <h2 id="stage1-19d976e">Official Stage 1: current release <code>19d976e</code></h2>
+      <p>26 December 2026, 12:45 UTC. The <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">unmodified official checker, revision 59efd7299d35</a>, returned <strong>P1 to P6 PASS, exit 0</strong> on both production sites. P2 was answered by a real model on both.</p>
+      <ul>
+        <li><a href="https://36ab591c.fisherlab-bench.pages.dev/">Bench build tested (36ab591c)</a>, commit <code>a6f95a7</code></li>
+        <li><a href="https://26c9cf5d.fisherlab-registry.pages.dev/">Registry build tested (26c9cf5d)</a>, commit <code>a6f95a7</code></li>
+        <li>Publisher router: Worker version <code>cea7e217</code>, commit <code>19d976e</code></li>
+      </ul>
+      <p>All three partner checks returned OK, two with a warning about a redirect. Our own live security script gave 16 PASS, 0 FAIL.</p>
+      <p><strong>Free assistant, tried by hand:</strong> on the previous router the R03 and R07 question gave a wrong interval width twice (1.04× instead of 1.15×). On this release it was correct 2 of 2 times. The other three sample questions were correct once each, on the previous router only.</p>
+      <p><strong>Your own key, tried with Google AI Studio:</strong> <code>gemini-3.5-flash-lite</code> was correct 2 of 2 times. The default <code>gemini-3.8-flash</code> was overloaded, and <code>gemini-3.5-flash</code> ran out of time. The key went only to Google, and marker text for factor names and notes appeared in no request. The router’s figure checks do not cover this path, and Delete setup leaves a copy of the key in the tab until it is closed.</p>
+      <p><strong>These results cover the three builds listed above.</strong> This record was added afterwards in a Bench update with a different deployment ID.</p>
+      <p><a href="./files/CHECKER_EVIDENCE.md">Read the full summary, test limits, deployment IDs and earlier records</a>.</p>
+    </section>
+
     <section class="panel judge-evidence" aria-labelledby="stage1-0903a30">
-      <h2 id="stage1-0903a30">Official Stage 1: release <code>0903a30</code></h2>
+      <h2 id="stage1-0903a30">Earlier Stage 1 record: release <code>0903a30</code></h2>
       <p>22 December 2026, 14:43 UTC. The unmodified checker (revision <code>59efd7299d35</code>) returned <strong>P1 to P6 PASS, exit 0</strong> on both production sites.</p>
       <ul>
         <li><a href="https://bf73fcb8.fisherlab-bench.pages.dev/">Bench build tested (bf73fcb8)</a></li>
@@ -82,7 +97,7 @@
     </section>
 
     <section class="panel judge-evidence" aria-labelledby="stage1-afd5289">
-      <h2 id="stage1-afd5289">Official Stage 1: release <code>afd5289</code></h2>
+      <h2 id="stage1-afd5289">Earlier Stage 1 record: release <code>afd5289</code></h2>
       <p><strong>P1, P2, P3, P4, P5 and P6: PASS on both sites (exit 0).</strong> No FAIL, WARN or rejected tool names. Checked on 22 December 2026, 19:44 WIB (12:44 UTC) with the <a href="https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md">unmodified official checker, revision 59efd7299d35</a>, in Chrome 159 on Ubuntu WSL2.</p>
       <ul>
         <li><a href="https://b43b9edf.fisherlab-bench.pages.dev/">Immutable Bench tested (b43b9edf)</a>, commit <code>19037c0</code></li>
@@ -176,7 +191,7 @@
         </div>
         <div class="file-card">
           <a href="./files/CHECKER_EVIDENCE.md">CHECKER_EVIDENCE.md</a>
-          <p>Versioned summary for the official checker: prior public PASS, earlier live FAIL, local WARN and the BYOK path not checked. This is not raw output or certification for an untested deployment.</p>
+          <p>Versioned summary for the official checker: results for each release, an earlier live FAIL, and hand tests of the assistant with the free model and with a visitor’s own key. This is not raw output or certification for an untested deployment.</p>
         </div>
         <div class="file-card">
           <a href="./files/package.json">package.json</a>

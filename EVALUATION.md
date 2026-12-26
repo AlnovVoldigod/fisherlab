@@ -54,8 +54,8 @@ FisherLab does **not** claim D-optimal optimization always beats naive re-runs. 
 
 [CHECKER_EVIDENCE.md](CHECKER_EVIDENCE.md) records the official checker results release by release, including an older release that failed at P1 from the author's network. A record never covers a later build.
 
-**Latest recorded release `0903a30`, 22 December 2026 14:43 UTC:** [Bench (bf73fcb8)](https://bf73fcb8.fisherlab-bench.pages.dev/) and [Registry (ff849602)](https://ff849602.fisherlab-registry.pages.dev/) both returned **P1-P6 PASS, exit 0** on the unmodified official checker `59efd7299d35` in Ubuntu WSL2.
+**Latest recorded release `19d976e`, 26 December 2026 12:45 UTC:** [Bench (36ab591c)](https://36ab591c.fisherlab-bench.pages.dev/), [Registry (26c9cf5d)](https://26c9cf5d.fisherlab-registry.pages.dev/) and Worker `cea7e217`. Both sites returned **P1-P6 PASS, exit 0** on the unmodified official checker `59efd7299d35` in Ubuntu WSL2.
 
-- P2 passed on the router's quota message, not on a model answer. Sample prompts were tried with a real model afterwards, with mixed results: see the evidence file.
-- Otari BYOK was not tested.
+- P2 was answered by a real model on both sites. The four sample prompts were tried by hand in very small numbers; one gave a wrong figure before a router fix. See the evidence file.
+- A visitor's own key was tested with Google AI Studio only: one model answered correctly, two did not finish. Otari was not tested.
 - P3-P6 are scripted checker visits, not a human pilot. No human pilot has been run.

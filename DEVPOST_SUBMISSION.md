@@ -37,7 +37,7 @@ Students, small labs and makers who run two-level factorial experiments without 
 
 - Every cross-site request shows its content first and is sent only after approval. The audit is cancelled if the run sheet changes in between.
 - Factor names and notes never leave the browser. Measurements are not sent to the Registry. If you use the assistant for analysis, results that include measurements go to the model provider.
-- Text returned by other sites is treated as data, not instructions. The demo router accepts only this project's tools and origins and has per-visitor and shared limits. A visitor's own key goes only to their provider.
+- Text returned by other sites is treated as data, not instructions. The demo router accepts only this project's tools and origins and has per-visitor and shared limits. A visitor's own key goes only to their provider, and the router's figure checks do not cover those replies.
 - Strict Content Security Policy, Trusted Types, and no HTML injection in our code.
 
 ## Which model answers
@@ -60,6 +60,6 @@ Without a key: Llama 3.3 70B on Cloudflare Workers AI, paid for by us, with a da
 - Second site (Registry): https://fisherlab-registry.pages.dev/
 - Source, tests and evidence: https://fisherlab-bench.pages.dev/code/
 - Video: *add the public YouTube link*
-- Screenshot: upload `submission/screenshots/1-repair-comparison.png` (live site, 22 December 2026)
+- Screenshot: upload `submission/screenshots/1-repair-comparison.png` (live site, 26 December 2026)
 
 Search terms: design of experiments, factorial experiment, missing runs, reproducibility, preregistration, open agentic web, multi-agent, Neuro SAN, consent, 3D printing.

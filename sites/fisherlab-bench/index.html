@@ -257,7 +257,7 @@
         <details>
           <summary>Which model answers, and what it sees</summary>
           <p class="assistant-note">When you use the assistant, messages and selected experiment data go to the configured model provider. Analysis can include response values. Private factor labels and notes stay local. You confirm every cross-origin call on a consent card and every irreversible protocol seal before it runs.</p>
-          <p class="assistant-note" id="model-note"><strong>Which model answers?</strong> Without a key: Llama 3.3 70B, paid for by this site with a daily limit. With your own key in AI model settings: your provider, using <code>alibaba/qwen3.8-flash</code> unless you name another model. That is the name the settings panel shows. Models can misstate a figure: the free demo checks replies against the results; with your own key, compare them with the page.</p>
+          <p class="assistant-note" id="model-note"><strong>Which model answers?</strong> Without a key: Llama 3.3 70B, paid for by this site with a daily limit. With your own key in AI model settings: your provider. The settings panel fills in a model for keys it recognizes, such as Google or Groq; otherwise it asks for <code>alibaba/qwen3.8-flash</code> unless you name another model. Models can misstate a figure: the free demo checks replies against the results; with your own key, compare them with the page.</p>
         </details>
       </div>
       <div class="assistant-main">
@@ -270,6 +270,7 @@
         </div>
         <div data-ns-slot="settings"></div>
       </div>
+        <p class="assistant-note"><strong>Using your own key?</strong> If the model is busy (HTTP 503) or too slow, open Advanced settings, enter another model and select Save and start. In our test with a Google key, <code>models/gemini-3.8-flash</code> was overloaded and <code>models/gemini-3.5-flash-lite</code> answered. To remove your key, select Delete setup and then close this tab: until you do, the tab keeps a copy.</p>
       </div>
     </div>
     </section>

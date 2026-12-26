@@ -2,7 +2,66 @@
 
 This is an operator summary, not checker output. It does not announce a PASS for any unlisted build.
 
-## Current release 0903a30: 2026-12-22 14:43 UTC / 22 December 21:43 WIB
+## Current release 19d976e: 2026-12-26 12:45 UTC / 26 December 19:45 WIB
+
+The official checker (unmodified `59efd7299d35`, Chrome 159, Ubuntu WSL2) tested the production HTTPS URLs. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**.
+
+| Target | Build tested | From commit | Cloudflare ID |
+|---|---|---|---|
+| [Bench](https://fisherlab-bench.pages.dev/) | [36ab591c](https://36ab591c.fisherlab-bench.pages.dev/) | `a6f95a7` | `36ab591c-3c0f-44d1-91fa-32f3f5f8f7e6` |
+| [Registry](https://fisherlab-registry.pages.dev/) | [26c9cf5d](https://26c9cf5d.fisherlab-registry.pages.dev/) | `a6f95a7` | `26c9cf5d-9e22-46ca-b106-f168b04f6bd0` |
+| Publisher router (Worker) | version cea7e217 | `19d976e` | `cea7e217-3001-48b2-ae99-53fdf739ae51` |
+
+- **P2 was answered by a real model on both sites:** HTTP 200 on visit 1, from `@cf/meta/llama-3.3-70b-instruct-fp8-fast`.
+- **What changed since `0903a30`:** both sites were redesigned around the run sheet, which now fits a phone; the audit text counts only runs carried out as planned; the router compares figures in a reply with the results, keeps the tools' answer if the model fails, and removes repair figures that a later step has made out of date.
+- **Partner checks:** Bench to `trial_desk`, Bench to Registry and Registry to Bench returned OK (exit 0). The last two carry the `.html` redirect WARNING.
+- **Live security checks** (our own script, from WSL): 16 PASS, 0 FAIL.
+- P3-P6 are scripted checks, not a human pilot.
+- **Scope:** these results cover the three builds above. This record, a note about using your own key and a new preview image were added afterwards, in a Bench update with a different deployment ID.
+
+### Sample prompts with the free model: 26 December 2026
+
+Run by the author on the live sites. These are not checker results, and the samples are very small.
+
+| Sample prompt | Worker `c19a10b2` (about 12:20 UTC) | Worker `cea7e217` (about 12:45 UTC) |
+|---|---|---|
+| I lost R03 and moved R07 | **Wrong, 2 of 2.** The repair was right, but the interval width was given as 1.04x instead of 1.15x. | Correct, 2 of 2 (1.15x) |
+| Ask the Registry to audit it | Correct, 1 of 1 | Not repeated |
+| Find the contaminated run | Correct, 1 of 1 (R11). It also called B the largest effect; without R11 the largest is A. | Not repeated |
+| Was my best result just luck? | Correct, 1 of 1 (chance 0.3416, expected best 37.87) | Not repeated |
+
+The wrong width was the true value after the first of the two changes. The model quoted that older result, and the router accepted it because the number was in the conversation. Worker `cea7e217` removes such outdated figures first.
+
+### A visitor's own key: 26 December 2026, about 13:00 UTC
+
+One Google AI Studio key on live Bench `36ab591c`, with the R03 and R07 prompt.
+
+| Model | What happened |
+|---|---|
+| `models/gemini-3.8-flash` (the runtime's default for a Google key) | No answer: HTTP 503 "high demand" four times, and one try hit the 90-second limit |
+| `models/gemini-3.5-flash` | Three calls succeeded, then the 90-second limit was reached |
+| `models/gemini-3.5-flash-lite` | Correct, 2 of 2. Both chose +1 run with 94.4% of the information; the first gave the interval width as 1.15x, the second did not mention it. |
+
+- **Where the key went:** only to `generativelanguage.googleapis.com`, in the `Authorization` header. It was in no URL and no request body. The page sent nothing to our router or to the Registry in these runs.
+- **Private text:** a marker factor name and a marker private note appeared in none of the recorded requests.
+- **The router's figure checks do not apply here**, because these calls do not pass through it. The outdated 1.04x figure did reach the model, so another model may still quote it. Compare the reply with the page.
+- **Delete setup leaves a copy:** the runtime removes the saved setup, but the key stays in that tab's session storage, and in use, until the tab is closed.
+- Not tested: other providers, Mozilla Otari, and a Registry call while a visitor's key is in use.
+
+## Releases between 0903a30 and 19d976e
+
+The same checker revision also returned P1-P6 PASS (exit 0) on both sites for these builds:
+
+| Checked (UTC) | Bench | Registry | Worker | P2 answered by |
+|---|---|---|---|---|
+| 23 December, 07:43 and 07:47 | `1f476101` | `ff849602` | `d9eef4f9` | a real model |
+| 23 December, 08:08 | `2da45853` | `ff849602` | `9648dc79` | the quota message |
+| 23 December, 08:23 | `bcf51553` | `ff849602` | `c19a10b2` | the quota message |
+| 26 December, 11:52 | `36ab591c` | `26c9cf5d` | `c19a10b2` | a real model |
+
+On 23 December at 07:43 the Registry run was stopped at our script's 180-second limit without a verdict. The run at 07:47 passed. The cause was not found.
+
+## Release 0903a30: 2026-12-22 14:43 UTC / 22 December 21:43 WIB
 
 The official checker (unmodified `59efd7299d35`, Chrome 159, Ubuntu WSL2) tested the production HTTPS URLs. Both returned **P1, P2, P3, P4, P5 and P6 PASS (exit 0)**.
 
@@ -93,7 +152,7 @@ The official checker tested the production HTTPS URLs below. Both returned **P1,
 | [Registry](https://fisherlab-registry.pages.dev/) | [d73a4c38](https://d73a4c38.fisherlab-registry.pages.dev/) | `d73a4c38-6dc9-42f3-9fec-5740f54a2f1e` |
 | Publisher router (Worker) | version d3f52074 | `d3f52074-c9ee-45b2-b5c9-d9969b4c9493` |
 
-**Scope:** these results cover commit `e898cdc` (Bench `82cf340b`, Registry `d73a4c38`). This record was published afterwards in a documentation-only Bench update, `b43b9edf`. The checker had not been run on that update at the time; the current release above covers it.
+**Scope:** these results cover commit `e898cdc` (Bench `82cf340b`, Registry `d73a4c38`). This record was published afterwards in a documentation-only Bench update, `b43b9edf`. The checker had not been run on that update at the time; the afd5289 record above covers it.
 
 Checker: [unmodified revision 59efd7299d35](https://github.com/cognizant-ai-labs/agentic-web/blob/59efd7299d35fc4b49153d3c8436178a2c523254/conformance/README.md), run in Chrome 159 on Ubuntu WSL2. P3–P6 were scripted checks, not a human pilot. The Registry declares no partner, so its P5 result reads "No partner." Otari BYOK was not tested.
 
@@ -107,7 +166,7 @@ Checker: [unmodified revision 59efd7299d35](https://github.com/cognizant-ai-labs
 | Bench -> Registry | OK, exit 0, 1 WARNING |
 | Registry -> Bench | OK, exit 0, 1 WARNING |
 
-Both warnings are the Cloudflare Pages redirect from `/bridge/action-bridge.html` to `/bridge/action-bridge`, which the runtime follows. The largest `trial_desk` tool schema measured was 1,190 of the router's 4,096-character cap. No real chat turn through `trial_desk` had been run at that point; see the current release above.
+Both warnings are the Cloudflare Pages redirect from `/bridge/action-bridge.html` to `/bridge/action-bridge`, which the runtime follows. The largest `trial_desk` tool schema measured was 1,190 of the router's 4,096-character cap. No real chat turn through `trial_desk` had been run at that point; see the afd5289 record above.
 
 **Live security check:** `scripts/verify_live_security.mjs` against production gave 16 PASS, 0 FAIL, 0 WARN from WSL. This is FisherLab's own script, not part of Stage 1. Runs from the author's Windows network each had 1 to 4 failures, all dropped connections and none a wrong response.
 
