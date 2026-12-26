@@ -43,7 +43,10 @@ export function computeAliasMatrix(runs, factorCodes, options = {}) {
   const usedRuns = primary.effectiveRuns ?? activeRuns;
   const quality = computeDesignQuality(primary.X);
   const primaryNames = primary.terms.map((t) => t.name);
-  const unestimableTerms = quality.dependentCols.map((idx) => primaryNames[idx]);
+  // Without any run the matrix has no columns to test, but every effect is lost.
+  const unestimableTerms = usedRuns.length === 0
+    ? primaryNames.filter((name) => name !== "Intercept")
+    : quality.dependentCols.map((idx) => primaryNames[idx]);
   const linearDependencies = !quality.fullRank
     ? findLinearDependencies(primary.X, primaryNames, {
         rank: quality.rank,

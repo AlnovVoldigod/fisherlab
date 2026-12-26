@@ -185,9 +185,11 @@ export function diagnoseRunSheet(plan, currentRuns, options = {}) {
     const emptyNote = emptyPlannedBlocks.length
       ? ` Block ${emptyPlannedBlocks.join(", ")} has 0 active runs, so its block contrast cannot be separated from the intercept.`
       : "";
-    const pairNote = depStrings.length
-      ? ` Inseparable linear pairs: [${depStrings.join("; ")}].`
-      : ` Cannot estimate [${currentAlias.unestimableTerms.join(", ")}].`;
+    const pairNote = currentAlias.rank === 0
+      ? " No term can be estimated."
+      : depStrings.length
+        ? ` Inseparable linear pairs: [${depStrings.join("; ")}].`
+        : ` Cannot estimate [${currentAlias.unestimableTerms.join(", ")}].`;
     const altModelNote = emptyPlannedBlocks.length
       ? ` Dropping the block column to fit a reduced ${currentAlias.requiredRank - emptyPlannedBlocks.length}-term model is a different model, NOT a recovered original experiment.`
       : "";

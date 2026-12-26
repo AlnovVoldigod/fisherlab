@@ -551,3 +551,36 @@ test("protocol: any single-field change breaks the seal, and replication sheets 
   const signature = (runs) => runs.map((r) => canonicalJson([r.runId, r.plannedBlock, r.plannedLevels])).sort();
   assert.deepEqual(signature(sheet.runs), signature(envelope.plannedRuns));
 });
+
+test("audit: the compliance text counts only runs carried out as planned, and names a total loss", async () => {
+  const plan = generateFactorialPlan({ factors: 3, blocks: 2, seed: "wording" });
+  const envelope = await createPublicProtocolEnvelope(plan, { createdAt: "2026-12-26" });
+  const runs = complete(plan.runs);
+  const otherBlock = (r) => (r.plannedBlock === 1 ? 2 : 1);
+  const offTarget = (r) => ({ ...r.plannedLevels, A: r.plannedLevels.A / 2 });
+  const edit = (changes) => auditExecutionAgainstProtocol(envelope, runs.map((r, i) => ({ ...r, ...changes[i]?.(r) })));
+
+  const lostAndMoved = await edit({ 0: () => ({ status: "spoiled" }), 1: (r) => ({ block: otherBlock(r) }) });
+  assert.equal(lostAndMoved.runComplianceStatus, "6/8 planned runs matched (1 missing, 1 shifted)");
+  assert.equal(lostAndMoved.matchedCompletedCount, 7);
+  // One run that is both moved and off target is one deviating run, not two.
+  const both = await edit({ 0: (r) => ({ block: otherBlock(r), actualLevels: offTarget(r) }), 1: (r) => ({ actualLevels: offTarget(r) }) });
+  assert.equal(both.runComplianceStatus, "6/8 planned runs matched (0 missing, 1 shifted, 2 off target)");
+  assert.equal((await edit({})).runComplianceStatus, "8/8 runs match protocol");
+
+  const none = await auditExecutionAgainstProtocol(envelope, plan.runs.map((r) => ({ ...r, status: "planned" })));
+  assert.equal(none.runComplianceStatus, "0/8 planned runs matched (8 missing, 0 shifted)");
+  assert.match(none.summary, /Locked model rank-deficient \(0\/5\): no term can be estimated\./);
+  assert.equal(none.modelEstimabilityStatus, "Model rank-deficient (0/5 — no term can be estimated)");
+});
+
+test("diagnosis: losing every run names every effect as lost instead of an empty list", () => {
+  const plan = generateFactorialPlan({ factors: 3, blocks: 2, seed: "all-lost" });
+  const diagnosis = diagnoseRunSheet(plan, complete(plan.runs).map((r) => ({ ...r, status: "spoiled" })));
+  assert.deepEqual([diagnosis.current.rank, diagnosis.current.requiredRank], [0, 5]);
+  assert.deepEqual(diagnosis.current.unestimableTerms, ["Block(2 vs 1)", "A", "B", "C"]);
+  assert.deepEqual(diagnosis.affectedTerms.map((t) => [t.term, t.unestimable]),
+    diagnosis.current.unestimableTerms.map((term) => [term, true]));
+  assert.match(diagnosis.decisionSummary.whatCanBeConcluded, /lost rank \(0\/5\)\. No term can be estimated\./);
+  assert.doesNotMatch(diagnosis.decisionSummary.whatCanBeConcluded, /\[\]/);
+});

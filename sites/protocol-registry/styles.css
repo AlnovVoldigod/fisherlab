@@ -257,5 +257,21 @@ body > dialog summary { padding-block: 6px; }
 #assistant-audit-output.verdict-state-review { background: var(--lost-bg); }
 @media (max-width: 760px) {
   .workspace-jump { display: inline-flex; }
+  /* Each run becomes a block with its reported row right under the planned one, so differences line up. */
+  .auditor .data-table { display: block; min-width: 0; }
+  .auditor .data-table thead { display: none; }
+  .auditor .data-table tbody { display: block; }
+  .auditor .data-table tr { display: grid; grid-template-columns: auto 1fr; align-items: center; padding: 6px 14px 12px; }
+  .auditor .data-table tr:not(:last-child) { border-bottom: 1px solid var(--line); }
+  .auditor .data-table tr > :is(th, td) { padding: 0; border: 0; }
+  .auditor .data-table tr > td:last-child { grid-area: 1 / 2; text-align: right; }
+  .auditor .data-table td.mono { grid-column: 1 / -1; margin-inline: -6px; padding: 2px 6px; }
+  .auditor .data-table td.mono::before { content: "Planned"; display: inline-block; width: 5rem; font: .94rem var(--sans); color: var(--muted); }
+  .auditor .data-table td.reported::before { content: "Reported"; }
+  .auditor .data-table :is(.row-missing, .row-shifted) td.reported::before { color: inherit; }
   .intro { padding-block: 16px 28px; }
+}
+@media (max-width: 350px) {
+  .auditor .data-table td.mono { font-size: .88rem; }
+  .auditor .data-table td.mono::before { width: 4.2rem; }
 }

@@ -254,6 +254,11 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
   const dEfficiencyDrop = comparableToBaseline
     ? roundNum((baselineAlias.dEfficiency ?? 0) - (reportedAlias.dEfficiency ?? 0), 2)
     : null;
+  // With no usable run there are no columns to compare, so the dependency lists are empty.
+  const rankLoss = reportedAlias.rank === 0
+    ? "no term can be estimated"
+    : (reportedAlias.linearDependencies ?? []).map((d) => d.relation).join("; ")
+      || `unestimable terms [${reportedAlias.unestimableTerms.join(", ")}]`;
   let verdict = "VERIFIED_COMPLETE";
   const findings = [];
 
@@ -284,21 +289,24 @@ export async function auditExecutionAgainstProtocol(envelope, reportedRuns = [])
     findings.push(`Entire planned block(s) empty: Block ${reportedAlias.emptyLockedBlocks.join(", ")} (0 active runs).`);
   }
   if (!reportedAlias.fullRank) {
-    const depStr = (reportedAlias.linearDependencies ?? []).map((d) => d.relation).join("; ");
-    findings.push(`Locked model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank}): ${depStr || `unestimable terms [${reportedAlias.unestimableTerms.join(", ")}]`}.`);
+    findings.push(`Locked model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank}): ${rankLoss}.`);
   }
   if (repairRunsIncluded.length > 0) {
     findings.push(`${repairRunsIncluded.length} disclosed repair run(s) appended; post-repair D-efficiency is ${reportedAlias.fullRank ? `${reportedAlias.dEfficiency}%` : "N/A (rank lost)"}.`);
   }
 
+  // matchedCompletedCount counts planned runs that were carried out. Only runs in the planned block
+  // at the planned settings match the plan.
+  const deviatingIds = new Set([...blockDrifts, ...offTargetRuns].map((r) => r.runId));
+  const asPlannedCount = matchedCompletedCount - deviatingIds.size;
   const runComplianceStatus = verdict === "VERIFIED_COMPLETE"
     ? `${matchedCompletedCount}/${envelope.plannedRuns.length} runs match protocol`
-    : `${matchedCompletedCount}/${envelope.plannedRuns.length} planned runs matched (${missingRuns.length} missing, ${blockDrifts.length} shifted)`;
+    : `${asPlannedCount}/${envelope.plannedRuns.length} planned runs matched (${missingRuns.length} missing, ${blockDrifts.length} shifted${offTargetRuns.length ? `, ${offTargetRuns.length} off target` : ""})`;
   const modelStatus = !reportedAlias.fullRank
     ? "MODEL_RANK_DEFICIENT"
     : (unplannedBlocks.length > 0 ? "UNPLANNED_BLOCK_MODEL_SHIFT" : "FULL_RANK");
   const modelEstimabilityStatus = !reportedAlias.fullRank
-    ? `Model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank} — ${(reportedAlias.linearDependencies ?? []).map((d) => d.relation).join("; ") || reportedAlias.unestimableTerms.join(", ")})`
+    ? `Model rank-deficient (${reportedAlias.rank}/${reportedAlias.requiredRank} — ${rankLoss})`
     : (unplannedBlocks.length > 0
         ? `Locked ${reportedAlias.requiredRank}-term model (${reportedAlias.rank}/${reportedAlias.requiredRank} on in-block runs); separate ${expandedModel.requiredRank}-term expanded model (${expandedModel.rank}/${expandedModel.requiredRank})`
         : `Full rank (${reportedAlias.rank}/${reportedAlias.requiredRank})`);

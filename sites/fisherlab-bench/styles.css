@@ -378,6 +378,27 @@ body > dialog summary { padding-block: 6px; }
   .workspace > .container { padding-top: 18px; }
   .audit > .container, .deeper { padding-block: 40px; }
   #bench-heading { scroll-margin-top: 20px; }
+  /* Each run takes two lines, so nothing has to be scrolled sideways. The headings wrap the same way:
+     run, settings and status, then blind code, block, measurement and change. */
+  #view-run-sheet :is(table, thead, tbody) { display: block; }
+  #view-run-sheet thead { position: sticky; top: 0; z-index: 2; border-bottom: 1.5px solid var(--ink); background: #fff; }
+  #view-run-sheet tr { display: flex; flex-wrap: wrap; align-items: center; padding-block: 6px; }
+  #view-run-sheet tbody tr:not(:last-child) { border-bottom: 1px solid var(--line); }
+  #view-run-sheet tr > :is(th, td) { position: static; order: 1; flex: 0 0 82px; min-width: 0; padding: 0 6px 0 0; border: 0; }
+  #view-run-sheet tr > :nth-child(n + 4):nth-last-child(n + 4) { flex: 1 1 0; padding-right: 0; }
+  #view-run-sheet tr > :nth-last-child(2) { flex-basis: 104px; padding: 0 0 0 4px; }
+  #view-run-sheet tr::before { content: ""; order: 2; flex: 0 0 100%; height: 2px; }
+  #view-run-sheet tr > :is(:nth-child(2), :nth-child(3), :nth-last-child(3), :last-child) { order: 3; }
+  #view-run-sheet thead tr { align-items: flex-start; }
+  #view-run-sheet thead tr::before { height: 6px; }
+  #view-run-sheet tr > :nth-child(3) { flex-basis: 70px; }
+  #view-run-sheet tr > :nth-last-child(3) { flex: 1 1 0; }
+  #view-run-sheet tr > :last-child { flex-basis: 104px; padding: 0 0 0 4px; }
+  #view-run-sheet .table-wrap { scroll-padding-top: 120px; }
+  #view-run-sheet .cell-input { width: 100%; }
+  #view-run-sheet .mini-btn { padding: 0; }
+  #view-run-sheet .status-pill { font-size: .94rem; }
+  #run-sheet-body .mono { white-space: normal; }
   .boundary > div { padding: 18px; }
   .repair-table { display: block; min-width: 0; }
   .repair-table thead { display: none; }
@@ -389,4 +410,9 @@ body > dialog summary { padding-block: 6px; }
   .repair-table .repair-figure { font-size: 1.125rem; }
   .repair-table button { width: 100%; }
   .intro { padding-block: 16px 28px; }
+}
+@media (max-width: 350px) {
+  #view-run-sheet tr > :first-child { flex-basis: 46px; }
+  #view-run-sheet tr > :nth-child(3) { flex-basis: 64px; }
+  #view-run-sheet tr > :last-child { flex-basis: 60px; }
 }
